@@ -1,0 +1,137 @@
+"""
+Stage 1 tests — health check, authentication, and protected routes.
+
+Run with:  pytest tests/ -v
+"""
+
+import os
+import sys
+import pytest
+from fastapi.testclient import TestClient
+
+# Ensure project root is importable
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", ".."))
+
+# Set a valid SECRET_KEY for tests (before importing the app)
+os.environ["SECRET_KEY"] = "test-secret-key-that-is-at-least-32-characters-long-for-testing"
+os.environ["DATABASE_URL"] = "sqlite:///./test_ainids.db"
+
+from backend.main import app
+
+
+@pytest.fixture(scope="module")
+def client():
+    """Create a test client and clean up the test DB after."""
+    with TestClient(app) as c:
+        yield c
+    # Clean up test database
+    if os.path.exists("test_ainids.db"):
+        os.remove("test_ainids.db")
+
+
+@pytest.fixture(scope="module")
+def admin_token(client: TestClient) -> str:
+    """Create an admin user and return a valid JWT token."""
+    from backend.db.session import SessionLocal
+    from backend.db.models import User
+    from backend.utils.security import hash_password
+
+    db = SessionLocal()
+    try:
+        existing = db.query(User).filter(User.username == "testadmin").first()
+        if not existing:
+            user = User(
+                username="testadmin",
+                password_hash=hash_password("testpassword123"),
+                role="admin",
+            )
+            db.add(user)
+            db.commit()
+    finally:
+        db.close()
+
+    response = client.post("/api/auth/login", json={
+        "username": "testadmin",
+        "password": "testpassword123",
+    })
+    assert response.status_code == 200
+    return response.json()["access_token"]
+
+
+class TestHealthCheck:
+    """Health endpoint should be accessible without authentication."""
+
+    def test_health_returns_200(self, client: TestClient):
+        response = client.get("/api/health")
+        assert response.status_code == 200
+        data = response.json()
+        assert data["status"] == "healthy"
+        assert data["service"] == "AI-NIDS"
+
+    def test_health_has_version(self, client: TestClient):
+        response = client.get("/api/health")
+        assert "version" in response.json()
+
+
+class TestAuthentication:
+    """Login, token validation, and failure cases."""
+
+    def test_login_success(self, client: TestClient, admin_token: str):
+        # admin_token fixture already verified login works
+        assert admin_token is not None
+        assert len(admin_token) > 0
+
+    def test_login_returns_user_info(self, client: TestClient):
+        response = client.post("/api/auth/login", json={
+            "username": "testadmin",
+            "password": "testpassword123",
+        })
+        data = response.json()
+        assert data["token_type"] == "bearer"
+        assert data["user"]["username"] == "testadmin"
+        assert data["user"]["role"] == "admin"
+
+    def test_login_wrong_password(self, client: TestClient):
+        response = client.post("/api/auth/login", json={
+            "username": "testadmin",
+            "password": "wrongpassword1",
+        })
+        assert response.status_code == 401
+
+    def test_login_nonexistent_user(self, client: TestClient):
+        response = client.post("/api/auth/login", json={
+            "username": "nonexistent",
+            "password": "testpassword123",
+        })
+        assert response.status_code == 401
+
+    def test_login_short_password_validation(self, client: TestClient):
+        response = client.post("/api/auth/login", json={
+            "username": "testadmin",
+            "password": "short",
+        })
+        assert response.status_code == 422  # Pydantic validation
+
+
+class TestProtectedRoutes:
+    """Endpoints requiring JWT should reject unauthenticated requests."""
+
+    def test_me_without_token(self, client: TestClient):
+        response = client.get("/api/auth/me")
+        assert response.status_code == 401
+
+    def test_me_with_valid_token(self, client: TestClient, admin_token: str):
+        response = client.get(
+            "/api/auth/me",
+            headers={"Authorization": f"Bearer {admin_token}"},
+        )
+        assert response.status_code == 200
+        data = response.json()
+        assert data["username"] == "testadmin"
+
+    def test_me_with_invalid_token(self, client: TestClient):
+        response = client.get(
+            "/api/auth/me",
+            headers={"Authorization": "Bearer invalid.token.here"},
+        )
+        assert response.status_code == 401

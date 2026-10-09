@@ -1,0 +1,120 @@
+import os
+import sys
+import random
+from datetime import datetime, timedelta, timezone
+
+sys.path.append(os.path.dirname(os.path.dirname(os.path.dirname(__file__))))
+
+from backend.db import session as db_session
+from backend.db.models import TrafficEvent, Alert, User
+from backend.config.settings import get_settings
+from backend.services.risk_engine import calculate_risk_score
+from backend.utils.security import hash_password
+
+def seed_data():
+    settings = get_settings()
+    db_session.init_db(settings.DATABASE_URL)
+    db = db_session.SessionLocal()
+    
+    # Seed default users if none exist
+    if db.query(User).count() == 0:
+        db.add_all([
+            User(username="admin", password_hash=hash_password("AdminPassword123!"), role="admin"),
+            User(username="analyst", password_hash=hash_password("AnalystPassword123!"), role="analyst"),
+        ])
+        db.commit()
+
+    # Check if already seeded
+    if db.query(TrafficEvent).count() > 0:
+        print("Database already contains traffic data. Skipping traffic seed.")
+        return
+
+    print("Seeding database with lab/synthetic data (CIC-IDS2017 classes)...")
+    
+    now = datetime.now(timezone.utc)
+    
+    attack_classes = ["DDoS", "DoS Hulk", "PortScan", "Bot", "Infiltration", "Web Attack-Brute Force"]
+    
+    events = []
+    
+    # Generate 100 historical benign events
+    for i in range(100):
+        timestamp = now - timedelta(minutes=100 - i)
+        event = TrafficEvent(
+            timestamp=timestamp,
+            source_ip=f"192.168.1.{random.randint(10, 50)}",
+            destination_ip="10.0.0.5",
+            protocol="TCP",
+            packet_count=random.randint(5, 20),
+            byte_count=random.randint(500, 2000),
+            prediction="BENIGN",
+            attack_type=None,
+            confidence=random.uniform(0.8, 0.99),
+            risk_score=0,
+            severity="LOW",
+            data_source="demo",
+            model_version="v1.0"
+        )
+        events.append(event)
+        
+    # Generate 30 historical malicious events
+    for i in range(30):
+        timestamp = now - timedelta(minutes=random.randint(1, 90))
+        atk_type = random.choice(attack_classes)
+        severity_map = {"DDoS": 9, "DoS Hulk": 8, "PortScan": 4, "Bot": 7, "Infiltration": 10, "Web Attack-Brute Force": 6}
+        atk_sev = severity_map[atk_type]
+        
+        conf = random.uniform(0.7, 0.99)
+        anom = random.uniform(0.5, 1.0)
+        
+        risk_res = calculate_risk_score(
+            attack_severity=atk_sev,
+            model_confidence=conf,
+            anomaly_score=anom,
+            attack_frequency=random.randint(5, 50),
+            asset_criticality=4
+        )
+        
+        event = TrafficEvent(
+            timestamp=timestamp,
+            source_ip=f"192.168.1.{random.randint(100, 200)}",
+            destination_ip="10.0.0.5",
+            protocol="TCP",
+            packet_count=random.randint(1000, 5000),
+            byte_count=random.randint(50000, 200000),
+            prediction="MALICIOUS",
+            attack_type=atk_type,
+            confidence=conf,
+            risk_score=int(risk_res["risk_score"]),
+            risk_components=risk_res["components_normalized"],
+            severity="HIGH" if risk_res["risk_score"] > 75 else "MEDIUM",
+            data_source="demo",
+            model_version="v1.0"
+        )
+        events.append(event)
+        
+    db.add_all(events)
+    db.commit()
+    
+    # Create Alerts for the malicious events
+    malicious = db.query(TrafficEvent).filter(TrafficEvent.prediction == "MALICIOUS").all()
+    for m in malicious:
+        alert = Alert(
+            event_id=m.id,
+            timestamp=m.timestamp,
+            source_ip=m.source_ip,
+            destination_ip=m.destination_ip,
+            attack_type=m.attack_type,
+            severity=m.severity,
+            confidence=m.confidence,
+            risk_score=m.risk_score,
+            status="NEW"
+        )
+        db.add(alert)
+    
+    db.commit()
+    db.close()
+    print("Database seeded successfully.")
+
+if __name__ == "__main__":
+    seed_data()

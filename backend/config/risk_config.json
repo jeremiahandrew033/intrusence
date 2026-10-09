@@ -1,0 +1,43 @@
+{
+    "attack_category_weights": {
+        "BENIGN": 0.0,
+        "PORT_SCAN": 0.5,
+        "FTP_PATATOR": 0.6,
+        "SSH_PATATOR": 0.7,
+        "BRUTE_FORCE": 0.7,
+        "DOS_HULK": 0.8,
+        "DOS_GOLDENEYE": 0.8,
+        "DOS_SLOWLORIS": 0.7,
+        "DOS_SLOWHTTPTEST": 0.7,
+        "DDOS": 0.9,
+        "BOT": 0.9,
+        "HEARTBLEED": 1.0,
+        "INFILTRATION": 1.0,
+        "WEB_ATTACK_BRUTE_FORCE": 0.7,
+        "WEB_ATTACK_XSS": 0.8,
+        "WEB_ATTACK_SQL_INJECTION": 0.9
+    },
+    "asset_sensitivity": {
+        "default": 0.5,
+        "database_server": 1.0,
+        "web_server": 0.7,
+        "workstation": 0.4,
+        "dns_server": 0.8
+    },
+    "risk_weights": {
+        "confidence": 0.35,
+        "category_weight": 0.25,
+        "frequency": 0.15,
+        "asset_sensitivity": 0.15,
+        "anomaly": 0.10
+    },
+    "severity_thresholds": {
+        "LOW": [0, 29],
+        "MEDIUM": [30, 59],
+        "HIGH": [60, 79],
+        "CRITICAL": [80, 100]
+    },
+    "deduplication_window_seconds": 60,
+    "frequency_window_seconds": 60,
+    "frequency_cap": 20
+}

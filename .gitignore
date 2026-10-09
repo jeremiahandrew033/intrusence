@@ -1,0 +1,62 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+*.egg-info/
+dist/
+build/
+*.egg
+
+# Virtual environment
+venv/
+.venv/
+env/
+
+# Environment variables
+.env
+
+# Database
+*.db
+*.sqlite3
+
+# ML model artefacts (regenerate with ml/train.py)
+models/*.pkl
+models/*.joblib
+models/metrics.json
+models/model_metadata.json
+models/feature_columns.json
+models/feature_columns_live.json
+
+# Datasets (too large for Git)
+datasets/raw/*
+!datasets/raw/.gitkeep
+
+# Generated reports
+reports/*
+!reports/.gitkeep
+
+# Node / Frontend
+frontend/node_modules/
+frontend/dist/
+frontend/.env
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# OS
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Logs
+*.log
+
+# Pytest
+.pytest_cache/
+htmlcov/
+.coverage
