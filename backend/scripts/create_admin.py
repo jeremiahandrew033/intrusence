@@ -19,7 +19,7 @@ if project_root not in sys.path:
 from dotenv import load_dotenv
 load_dotenv()
 
-from backend.db.session import init_db, SessionLocal
+from backend.db import session as db_session
 from backend.db.models import User
 from backend.utils.security import hash_password
 from backend.config.settings import get_settings
@@ -27,10 +27,10 @@ from backend.config.settings import get_settings
 
 def main() -> None:
     settings = get_settings()
-    init_db(settings.DATABASE_URL)
+    db_session.init_db(settings.DATABASE_URL)
 
     print("=" * 50)
-    print("  AI-NIDS — Create Admin User")
+    print("  Intrusence — Create Admin User")
     print("=" * 50)
 
     username = input("Username (min 3 chars): ").strip()
@@ -38,7 +38,7 @@ def main() -> None:
         print("Error: Username must be at least 3 characters.")
         sys.exit(1)
 
-    db = SessionLocal()
+    db = db_session.SessionLocal()
     try:
         existing = db.query(User).filter(User.username == username).first()
         if existing:
