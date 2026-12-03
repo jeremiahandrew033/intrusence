@@ -8,48 +8,6 @@ import { BarChart3, RefreshCw, TrendingUp, PieChart as PieIcon, Radar as RadarIc
 import client from '../api/client';
 import { getThreatColor, CHART_TOOLTIP_STYLE, Spinner, PageHeader } from '../components/shared';
 
-// Demo analytics data
-const DEMO_THREAT_PIE = [
-  { name: 'DDoS', value: 87 },
-  { name: 'DoS Hulk', value: 52 },
-  { name: 'PortScan', value: 43 },
-  { name: 'Bot', value: 29 },
-  { name: 'Web Attack-SQL Injection', value: 18 },
-  { name: 'SSH-Patator', value: 14 },
-  { name: 'FTP-Patator', value: 11 },
-  { name: 'Web Attack-XSS', value: 9 },
-  { name: 'Infiltration', value: 6 },
-  { name: 'Web Attack-Brute Force', value: 5 },
-];
-
-const DEMO_HOURLY = Array.from({ length: 24 }, (_, i) => ({
-  hour: `${String(i).padStart(2, '0')}:00`,
-  benign: Math.floor(Math.random() * 3000 + 500),
-  malicious: Math.floor(Math.random() * 200 + 10),
-  risk: Math.floor(Math.random() * 80 + 5),
-}));
-
-const DEMO_SEVERITY_TREND = [
-  { time: '08:00', critical: 2, high: 5, medium: 12, low: 45 },
-  { time: '09:00', critical: 4, high: 8, medium: 18, low: 52 },
-  { time: '10:00', critical: 1, high: 12, medium: 25, low: 60 },
-  { time: '11:00', critical: 7, high: 15, medium: 22, low: 48 },
-  { time: '12:00', critical: 3, high: 9, medium: 16, low: 55 },
-  { time: '13:00', critical: 5, high: 11, medium: 20, low: 62 },
-  { time: '14:00', critical: 2, high: 7, medium: 14, low: 58 },
-  { time: '15:00', critical: 8, high: 18, medium: 28, low: 70 },
-];
-
-const DEMO_RADAR = [
-  { subject: 'DDoS', A: 85 },
-  { subject: 'DoS', A: 65 },
-  { subject: 'PortScan', A: 40 },
-  { subject: 'Bot', A: 55 },
-  { subject: 'Web Attack', A: 35 },
-  { subject: 'Brute Force', A: 48 },
-  { subject: 'Infiltration', A: 20 },
-];
-
 const CUSTOM_PIE_LABEL = ({ cx, cy, midAngle, innerRadius, outerRadius, percent }: any) => {
   if (percent < 0.05) return null;
   const RADIAN = Math.PI / 180;
@@ -64,12 +22,12 @@ const CUSTOM_PIE_LABEL = ({ cx, cy, midAngle, innerRadius, outerRadius, percent 
 };
 
 export default function AnalyticsPage() {
-  const [threatDist, setThreatDist] = useState(DEMO_THREAT_PIE);
-  const [hourly, setHourly] = useState(DEMO_HOURLY);
-  const [severityTrend, setSeverityTrend] = useState(DEMO_SEVERITY_TREND);
-  const [radarData, setRadarData] = useState(DEMO_RADAR);
+  const [threatDist, setThreatDist] = useState<{name: string; value: number}[]>([]);
+  const [hourly, setHourly] = useState<{hour: string; benign: number; malicious: number; risk: number}[]>([]);
+  const [severityTrend, setSeverityTrend] = useState<{time: string; critical: number; high: number; medium: number; low: number}[]>([]);
+  const [radarData, setRadarData] = useState<{subject: string; A: number}[]>([]);
   const [loading, setLoading] = useState(false);
-  const [isDemo, setIsDemo] = useState(true);
+  const [failed, setFailed] = useState(false);
 
   const fetchData = async () => {
     setLoading(true);
@@ -81,12 +39,14 @@ export default function AnalyticsPage() {
         client.get('/analytics/radar'),
       ]);
 
-      if (td.data.length > 0)  { setThreatDist(td.data); setIsDemo(false); }
-      if (hr.data.length > 0)  { setHourly(hr.data); }
-      if (sv.data.length > 0)  { setSeverityTrend(sv.data); }
-      if (rd.data.length > 0)  { setRadarData(rd.data); }
+      setThreatDist(td.data);
+      setHourly(hr.data);
+      setSeverityTrend(sv.data);
+      setRadarData(rd.data);
+      setFailed(false);
     } catch {
-      setIsDemo(true);
+      setThreatDist([]); setHourly([]); setSeverityTrend([]); setRadarData([]);
+      setFailed(true);
     } finally {
       setLoading(false);
     }
@@ -99,7 +59,7 @@ export default function AnalyticsPage() {
   return (
     <div className="p-8 pb-20 max-w-screen-2xl mx-auto fade-in">
       <PageHeader title="Analytics" subtitle="Threat intelligence · statistical breakdown · trend analysis">
-        {isDemo && <span className="badge badge-demo">◈ DEMO</span>}
+        {failed && <span role="alert" className="text-amber-400">Analytics unavailable</span>}
         <button onClick={fetchData} disabled={loading} className="btn btn-ghost btn-sm">
           {loading ? <Spinner size={13} /> : <RefreshCw size={13} />}
           Refresh
@@ -114,7 +74,7 @@ export default function AnalyticsPage() {
             <PieIcon size={16} className="text-[#FF6B00]" />
             <div>
               <h3 className="text-base font-semibold text-[#F5F5F5]">Attack Class Distribution</h3>
-              <p className="text-xs text-[#888888] mt-0.5">CIC-IDS2017 · {totalThreats.toLocaleString()} total detections</p>
+              <p className="text-xs text-[#888888] mt-0.5">CIC-IDS2017 · {failed ? 'Unavailable' : totalThreats.toLocaleString()} total detections</p>
             </div>
           </div>
           <div className="h-[320px]">

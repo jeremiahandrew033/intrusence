@@ -31,7 +31,7 @@ def calculate_risk_score(
     # Normalizations (adjust min/max bounds based on actual ML output ranges)
     norm_severity = normalize(attack_severity, 0, 10)
     norm_confidence = normalize(model_confidence, 0.0, 1.0)
-    norm_anomaly = normalize(anomaly_score, -1.0, 1.0) # Assuming IF score -1 to 1
+    norm_anomaly = normalize(anomaly_score, 0.0, 1.0) # Inference supplies normalized 0–1 score
     norm_frequency = normalize(attack_frequency, 0, 100) # Cap at 100 freq/min
     norm_criticality = normalize(asset_criticality, 1, 5)
     

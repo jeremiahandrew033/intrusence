@@ -17,13 +17,19 @@ export default function Layout() {
   const navigate = useNavigate();
   const [systemStatus, setSystemStatus] = useState<SystemStatus | null>(null);
   const [currentTime, setCurrentTime] = useState(new Date());
+  const [modelsReady, setModelsReady] = useState<boolean | null>(null);
 
   useEffect(() => {
     // Fetch health status
-    client.get('/health').then(r => setSystemStatus(r.data)).catch(() => setSystemStatus(null));
+    const refresh = () => {
+      client.get('/health').then(r => setSystemStatus(r.data)).catch(() => setSystemStatus(null));
+      client.get('/ready', { validateStatus: s => s === 200 || s === 503 }).then(r => setModelsReady(r.data.models_ready)).catch(() => setModelsReady(null));
+    };
+    refresh();
+    const healthTimer = setInterval(refresh, 15000);
     // Clock
     const t = setInterval(() => setCurrentTime(new Date()), 1000);
-    return () => clearInterval(t);
+    return () => { clearInterval(t); clearInterval(healthTimer); };
   }, []);
 
   const handleLogout = () => {
@@ -75,7 +81,7 @@ export default function Layout() {
               </span>
             </div>
             <div className="text-[10px] font-mono text-[#888888]">
-              {currentTime.toLocaleTimeString('en-GB', { hour12: false })} UTC+05:30
+              {currentTime.toLocaleTimeString('en-GB', { hour12: false, timeZoneName: 'short' })}
             </div>
             <div className="text-[10px] text-[#888888] mt-0.5">CIC-IDS2017 · v1.0.0</div>
           </div>
@@ -112,12 +118,12 @@ export default function Layout() {
           <div className="flex items-center gap-4">
             <div className="flex items-center gap-2">
               <span className="pulse-dot bg-[#FF3131]" style={{ color: '#FF3131' }} />
-              <span className="text-xs text-[#888888]">Stage 1: Isolation Forest</span>
+              <span className="text-xs text-[#888888]">Stage 1: Isolation Forest · {modelsReady === true ? 'Ready' : modelsReady === false ? 'Unavailable' : 'Unknown'}</span>
             </div>
             <div className="w-px h-4 bg-[#262626]" />
             <div className="flex items-center gap-2">
               <span className="pulse-dot bg-[#FF6B00]" style={{ color: '#FF6B00' }} />
-              <span className="text-xs text-[#888888]">Stage 2: Random Forest</span>
+              <span className="text-xs text-[#888888]">Stage 2: Nearest Centroid · {modelsReady === true ? 'Ready' : modelsReady === false ? 'Unavailable' : 'Unknown'}</span>
             </div>
           </div>
         </div>

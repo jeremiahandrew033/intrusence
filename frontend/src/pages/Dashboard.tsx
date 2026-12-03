@@ -20,6 +20,8 @@ interface DashboardStats {
   currentRiskScore: number;
   activeThreats: number;
   recentFeed?: ThreatEvent[];
+  riskComponents?: Record<string, number>;
+  sourceCounts?: Record<string, number>;
 }
 
 interface ThreatEvent {
@@ -139,54 +141,23 @@ function StatCard({
 }
 
 // ── Main Dashboard ────────────────────────────────────────────────────────────
-const DEMO_STATS: DashboardStats = {
-  totalTraffic: 124500,
-  anomaliesDetected: 342,
-  currentRiskScore: 73.5,
-  activeThreats: 12,
-  recentFeed: [
-    { id: 1, timestamp: '2026-10-04 11:42:00', source_ip: '192.168.1.145', attack_type: 'DDoS', severity: 'CRITICAL', data_source: 'demo', risk_score: 88 },
-    { id: 2, timestamp: '2026-10-04 11:40:12', source_ip: '192.168.1.132', attack_type: 'PortScan', severity: 'MEDIUM', data_source: 'dataset', risk_score: 42 },
-    { id: 3, timestamp: '2026-10-04 11:39:55', source_ip: '192.168.1.178', attack_type: 'Web Attack-SQL Injection', severity: 'HIGH', data_source: 'demo', risk_score: 67 },
-    { id: 4, timestamp: '2026-10-04 11:37:01', source_ip: '192.168.1.112', attack_type: 'SSH-Patator', severity: 'HIGH', data_source: 'demo', risk_score: 61 },
-    { id: 5, timestamp: '2026-10-04 11:35:44', source_ip: '192.168.1.190', attack_type: 'Bot', severity: 'CRITICAL', data_source: 'demo', risk_score: 84 },
-  ],
-};
-
-const DEMO_TREND = [
-  { time: '10:00', score: 8, anomaly: 0.12 },   { time: '10:05', score: 14, anomaly: 0.18 },
-  { time: '10:10', score: 6, anomaly: 0.08 },    { time: '10:15', score: 45, anomaly: 0.55 },
-  { time: '10:20', score: 82, anomaly: 0.88 },   { time: '10:25', score: 91, anomaly: 0.95 },
-  { time: '10:30', score: 74, anomaly: 0.80 },   { time: '10:35', score: 52, anomaly: 0.60 },
-  { time: '10:40', score: 34, anomaly: 0.42 },   { time: '10:45', score: 67, anomaly: 0.73 },
-  { time: '10:50', score: 78, anomaly: 0.82 },   { time: '10:55', score: 45, anomaly: 0.51 },
-];
-
-const DEMO_THREATS = [
-  { name: 'DDoS', value: 87 },
-  { name: 'DoS Hulk', value: 52 },
-  { name: 'PortScan', value: 43 },
-  { name: 'Bot', value: 29 },
-  { name: 'Web Attack-SQL Injection', value: 18 },
-  { name: 'SSH-Patator', value: 14 },
-  { name: 'Infiltration', value: 9 },
-];
-
 export default function Dashboard() {
   const [loading, setLoading] = useState(true);
   const [stats, setStats] = useState<DashboardStats | null>(null);
   const [trend, setTrend] = useState<any[]>([]);
   const [threats, setThreats] = useState<any[]>([]);
-  const [isDemo, setIsDemo] = useState(false);
-  const [lastRefresh, setLastRefresh] = useState<Date>(new Date());
+  const [failed, setFailed] = useState(false);
+  const isDemo = (stats?.sourceCounts?.demo ?? 0) > 0;
+  const [lastRefresh, setLastRefresh] = useState<Date | null>(null);
 
-  const RISK_COMPONENTS = stats ? [
-    { label: 'Severity', value: stats.currentRiskScore * 0.35, color: '#FF3131' },
-    { label: 'Confidence', value: stats.currentRiskScore * 0.25, color: '#E50914' },
-    { label: 'Anomaly Score', value: stats.currentRiskScore * 0.20, color: '#FF6B00' },
-    { label: 'Frequency', value: stats.currentRiskScore * 0.10, color: '#FFB000' },
-    { label: 'Criticality', value: stats.currentRiskScore * 0.10, color: '#888888' },
-  ] : [];
+  const RISK_COMPONENTS = [
+    { key: 'attack_severity', label: 'Severity', color: '#FF3131' },
+    { key: 'model_confidence', label: 'Classification score', color: '#E50914' },
+    { key: 'anomaly_score', label: 'Anomaly Score', color: '#FF6B00' },
+    { key: 'attack_frequency', label: 'Frequency', color: '#FFB000' },
+    { key: 'asset_criticality', label: 'Criticality', color: '#888888' },
+  ].filter(c => typeof stats?.riskComponents?.[c.key] === 'number')
+   .map(c => ({ ...c, value: stats!.riskComponents![c.key] }));
 
   const fetchData = useCallback(async () => {
     try {
@@ -198,15 +169,12 @@ export default function Dashboard() {
       setStats(s.data);
       setTrend(t.data);
       setThreats(th.data);
-      setIsDemo(false);
+      setFailed(false);
+      setLastRefresh(new Date());
     } catch {
-      setStats(DEMO_STATS);
-      setTrend(DEMO_TREND);
-      setThreats(DEMO_THREATS);
-      setIsDemo(true);
+      setFailed(true);
     } finally {
       setLoading(false);
-      setLastRefresh(new Date());
     }
   }, []);
 
@@ -227,7 +195,8 @@ export default function Dashboard() {
     );
   }
 
-  const score = stats?.currentRiskScore ?? 0;
+  if (!stats || failed) return <div className="p-8" role="alert"><h2 className="text-xl font-semibold">Dashboard unavailable</h2><p>Unable to retrieve current data. No risk assessment is available. {lastRefresh && `Last successful update: ${lastRefresh.toLocaleString()}`}</p><button className="btn btn-ghost" onClick={fetchData}>Retry</button></div>;
+  const score = stats.currentRiskScore;
 
   return (
     <div className="p-8 pb-20 max-w-screen-2xl mx-auto fade-in">
@@ -237,11 +206,11 @@ export default function Dashboard() {
           <span className={`pulse-dot ${isDemo ? 'bg-[#FFB000]' : 'bg-[#FF3131]'}`}
             style={{ color: isDemo ? '#FFB000' : '#FF3131' }} />
           <span className="text-xs text-[#888888]">
-            {isDemo ? 'Demo Mode' : 'Live Backend'}
+            {isDemo ? 'Contains demo data' : 'Stored events'}
           </span>
         </div>
         <span className="text-xs text-[#888888]">
-          Updated {lastRefresh.toLocaleTimeString()}
+          Updated {lastRefresh?.toLocaleTimeString() ?? '—'}
         </span>
         <button onClick={fetchData} className="btn btn-ghost btn-sm" title="Refresh">
           <RefreshCw size={13} />
@@ -253,22 +222,22 @@ export default function Dashboard() {
         {/* 4 stat cards */}
         <div className="lg:col-span-4 grid grid-cols-2 xl:grid-cols-4 gap-5">
           <StatCard
-            title="Total Packets"
+            title="Recorded flows"
             value={stats?.totalTraffic.toLocaleString()}
             icon={<Activity size={18} className="text-[#F5F5F5]" />}
-            sub="~2.4k flows/sec"
+            sub="Stored traffic events"
           />
           <StatCard
-            title="Anomalies (IF)"
+            title="Malicious predictions"
             value={stats?.anomaliesDetected.toLocaleString()}
             icon={<AlertTriangle size={18} className="text-[#FFB000]" />}
-            sub="Isolation Forest Stage 1"
+            sub="Recorded classifier results"
           />
           <StatCard
             title="Active Threats"
             value={stats?.activeThreats.toLocaleString()}
             icon={<Zap size={18} className="text-[#FF3131]" />}
-            sub="Random Forest Stage 2"
+            sub="Nearest Centroid Stage 2"
             alertLevel={stats && stats.activeThreats > 10 ? 'high' : 'none'}
           />
           <StatCard
@@ -291,12 +260,12 @@ export default function Dashboard() {
         <div className="lg:col-span-2 glass-panel p-6 scanline-container">
           <div className="flex justify-between items-center mb-5">
             <div>
-              <h3 className="text-base font-semibold text-[#F5F5F5]">Anomaly Score Timeline</h3>
-              <p className="text-xs text-[#888888] mt-0.5">Isolation Forest Output · Risk Score (0–100)</p>
+              <h3 className="text-base font-semibold text-[#F5F5F5]">Risk Score Timeline</h3>
+              <p className="text-xs text-[#888888] mt-0.5">Stored Project Risk Score (0–100)</p>
             </div>
             <div className="flex items-center gap-2">
               <span className="w-2 h-2 rounded-full bg-[#FF3131] animate-pulse" />
-              <span className="text-xs text-[#888888]">Live</span>
+              <span className="text-xs text-[#888888]">Recorded</span>
             </div>
           </div>
           <div className="h-[240px]">
@@ -329,13 +298,14 @@ export default function Dashboard() {
             </div>
           </div>
           <div className="mt-3">
+            {!RISK_COMPONENTS.length && <p className="text-xs text-[#888888]">No recorded component data.</p>}
             {RISK_COMPONENTS.map((c) => (
               <RiskComponentBar key={c.label} label={c.label} value={c.value} color={c.color} />
             ))}
           </div>
           <div className="mt-4 p-3 rounded-xl bg-[#181818] border border-[#262626]">
             <p className="text-[10px] text-[#888888] leading-relaxed">
-              <strong className="text-[#F5F5F5]">Project Risk Score</strong> — custom 5-component weighted metric (not an industry standard). Components: severity (35%), confidence (25%), anomaly (20%), frequency (10%), criticality (10%).
+              <strong className="text-[#F5F5F5]">Project Risk Score</strong> — custom 5-component weighted metric (not an industry standard). Components: severity (30%), classification score (25%), anomaly (20%), frequency (15%), criticality (10%).
             </p>
           </div>
         </div>
@@ -349,7 +319,7 @@ export default function Dashboard() {
             <Cpu size={16} className="text-[#FF6B00]" />
             <div>
               <h3 className="text-base font-semibold text-[#F5F5F5]">Threat Classification</h3>
-              <p className="text-xs text-[#888888] mt-0.5">Random Forest · Stage 2</p>
+              <p className="text-xs text-[#888888] mt-0.5">Nearest Centroid · Stage 2</p>
             </div>
           </div>
           <div className="h-[260px]">
@@ -375,7 +345,7 @@ export default function Dashboard() {
             <div className="flex items-center gap-2">
               <Radio size={16} className="text-[#FF3131]" />
               <div>
-                <h3 className="text-base font-semibold text-[#F5F5F5]">Live Threat Feed</h3>
+                <h3 className="text-base font-semibold text-[#F5F5F5]">Recent Threat Feed</h3>
                 <p className="text-xs text-[#888888] mt-0.5">Most recent malicious events</p>
               </div>
             </div>

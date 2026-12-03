@@ -29,25 +29,6 @@ interface PaginatedEvents {
   pages: number;
 }
 
-// Demo data
-const DEMO_EVENTS: PaginatedEvents = {
-  total: 130,
-  page: 1,
-  pages: 13,
-  items: [
-    { id: 1, timestamp: '2026-10-04 11:58:01', source_ip: '192.168.1.145', destination_ip: '10.0.0.5', protocol: 'TCP', packet_count: 4250, byte_count: 185000, prediction: 'MALICIOUS', attack_type: 'DDoS', confidence: 0.97, risk_score: 88, severity: 'CRITICAL', data_source: 'demo', model_version: 'v1.0' },
-    { id: 2, timestamp: '2026-10-04 11:57:43', source_ip: '192.168.1.132', destination_ip: '10.0.0.5', protocol: 'TCP', packet_count: 320, byte_count: 12000, prediction: 'MALICIOUS', attack_type: 'PortScan', confidence: 0.89, risk_score: 42, severity: 'MEDIUM', data_source: 'dataset', model_version: 'v1.0' },
-    { id: 3, timestamp: '2026-10-04 11:57:22', source_ip: '192.168.1.178', destination_ip: '10.0.0.5', protocol: 'HTTP', packet_count: 45, byte_count: 3200, prediction: 'MALICIOUS', attack_type: 'Web Attack-SQL Injection', confidence: 0.93, risk_score: 67, severity: 'HIGH', data_source: 'demo', model_version: 'v1.0' },
-    { id: 4, timestamp: '2026-10-04 11:56:58', source_ip: '192.168.1.112', destination_ip: '10.0.0.5', protocol: 'SSH', packet_count: 1200, byte_count: 54000, prediction: 'MALICIOUS', attack_type: 'SSH-Patator', confidence: 0.85, risk_score: 61, severity: 'HIGH', data_source: 'demo', model_version: 'v1.0' },
-    { id: 5, timestamp: '2026-10-04 11:56:30', source_ip: '192.168.1.190', destination_ip: '10.0.0.5', protocol: 'TCP', packet_count: 2800, byte_count: 120000, prediction: 'MALICIOUS', attack_type: 'Bot', confidence: 0.96, risk_score: 84, severity: 'CRITICAL', data_source: 'demo', model_version: 'v1.0' },
-    { id: 6, timestamp: '2026-10-04 11:56:01', source_ip: '192.168.1.22', destination_ip: '10.0.0.5', protocol: 'TCP', packet_count: 12, byte_count: 800, prediction: 'BENIGN', attack_type: null, confidence: 0.98, risk_score: 0, severity: 'LOW', data_source: 'demo', model_version: 'v1.0' },
-    { id: 7, timestamp: '2026-10-04 11:55:43', source_ip: '192.168.1.35', destination_ip: '10.0.0.5', protocol: 'HTTP', packet_count: 22, byte_count: 1100, prediction: 'MALICIOUS', attack_type: 'Web Attack-XSS', confidence: 0.91, risk_score: 55, severity: 'MEDIUM', data_source: 'dataset', model_version: 'v1.0' },
-    { id: 8, timestamp: '2026-10-04 11:55:10', source_ip: '192.168.1.167', destination_ip: '10.0.0.5', protocol: 'FTP', packet_count: 890, byte_count: 34500, prediction: 'MALICIOUS', attack_type: 'FTP-Patator', confidence: 0.87, risk_score: 58, severity: 'MEDIUM', data_source: 'dataset', model_version: 'v1.0' },
-    { id: 9, timestamp: '2026-10-04 11:54:52', source_ip: '192.168.1.43', destination_ip: '10.0.0.5', protocol: 'UDP', packet_count: 3600, byte_count: 210000, prediction: 'MALICIOUS', attack_type: 'DoS Hulk', confidence: 0.94, risk_score: 79, severity: 'HIGH', data_source: 'demo', model_version: 'v1.0' },
-    { id: 10, timestamp: '2026-10-04 11:54:20', source_ip: '192.168.1.88', destination_ip: '10.0.0.5', protocol: 'TCP', packet_count: 18, byte_count: 980, prediction: 'BENIGN', attack_type: null, confidence: 0.99, risk_score: 0, severity: 'LOW', data_source: 'demo', model_version: 'v1.0' },
-  ],
-};
-
 const ALL_ATTACK_TYPES = [
   'All Types', 'BENIGN', 'DDoS', 'DoS Hulk', 'DoS GoldenEye', 'DoS Slowloris',
   'DoS SlowHTTPTest', 'FTP-Patator', 'SSH-Patator', 'PortScan', 'Bot',
@@ -60,7 +41,7 @@ const PAGE_SIZE = 10;
 export default function EventsPage() {
   const [data, setData] = useState<PaginatedEvents | null>(null);
   const [loading, setLoading] = useState(true);
-  const [isDemo, setIsDemo] = useState(false);
+  const [failed, setFailed] = useState(false);
   const [page, setPage] = useState(1);
   const [search, setSearch] = useState('');
   const [severity, setSeverity] = useState('All');
@@ -78,10 +59,10 @@ export default function EventsPage() {
 
       const res = await client.get('/events', { params });
       setData(res.data);
-      setIsDemo(false);
+      setFailed(false);
     } catch {
-      setData({ ...DEMO_EVENTS, page });
-      setIsDemo(true);
+      setData(null);
+      setFailed(true);
     } finally {
       setLoading(false);
     }
@@ -97,7 +78,7 @@ export default function EventsPage() {
   return (
     <div className="p-8 pb-20 max-w-screen-2xl mx-auto fade-in">
       <PageHeader title="Security Events" subtitle="All traffic events · Stage 1 + Stage 2 AI pipeline results">
-        {isDemo && <span className="badge badge-demo">◈ DEMO</span>}
+        {failed && <span role="alert" className="text-amber-400">Events unavailable</span>}
         <button onClick={fetchEvents} className="btn btn-ghost btn-sm">
           <RefreshCw size={13} />
           Refresh

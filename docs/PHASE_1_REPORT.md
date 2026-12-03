@@ -1,0 +1,3 @@
+# Phase 1 implementation status
+
+Security foundation checkpoint: authenticated dashboard/events/alerts, role enforcement, transactional alert auditing, fail-safe model bundle loading, simulation lifecycle, readiness endpoint, frontend data integrity, Windows startup scripts and regression cases. Existing bearer authentication is retained; session revocation, HttpOnly cookies, CSRF, user administration, comprehensive migrations, alert pagination and full independent model validation are outstanding. The branch requires runtime testing before merge. Never run tests against a working application database. No claim of a successful build or CI run is made.

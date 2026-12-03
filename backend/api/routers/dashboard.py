@@ -41,7 +41,14 @@ def get_dashboard_stats(db: Session = Depends(get_db)):
         } for e in feed_events
     ]
     
+    components = {}
+    for key in ("attack_severity", "model_confidence", "anomaly_score", "attack_frequency", "asset_criticality"):
+        values = [e.risk_components[key] for e in recent_events if isinstance(e.risk_components, dict) and isinstance(e.risk_components.get(key), (int, float))]
+        if values:
+            components[key] = round(sum(values) / len(values), 2)
     return {
+        "riskComponents": components,
+        "sourceCounts": dict(db.query(TrafficEvent.data_source, func.count(TrafficEvent.id)).group_by(TrafficEvent.data_source).all()),
         "totalTraffic": total_traffic,
         "anomaliesDetected": anomalies,
         "currentRiskScore": avg_risk,

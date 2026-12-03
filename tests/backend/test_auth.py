@@ -163,3 +163,25 @@ def test_unavailable_prediction_returns_503(client, admin_token, monkeypatch):
     monkeypatch.setattr(inference, "load_models", lambda: False)
     response = client.post("/api/ml/predict", headers={"Authorization": f"Bearer {admin_token}"}, json={"features": {}, "data_source": "demo"})
     assert response.status_code == 503
+
+
+@pytest.mark.parametrize("role", ["viewer", "analyst"])
+def test_role_permissions(client, role):
+    from backend.db import session
+    from backend.db.models import User
+    from backend.utils.security import hash_password
+    with session.SessionLocal() as db:
+        db.add(User(username=f"phase1_{role}", password_hash=hash_password("testpassword123"), role=role))
+        db.commit()
+    token = client.post("/api/auth/login", json={"username": f"phase1_{role}", "password": "testpassword123"}).json()["access_token"]
+    headers = {"Authorization": f"Bearer {token}"}
+    assert client.get("/api/dashboard/stats", headers=headers).status_code == 200
+    assert client.post("/api/ml/reload", headers=headers).status_code == 403
+    if role == "viewer":
+        assert client.patch("/api/alerts/1/status", headers=headers, json={"status":"RESOLVED"}).status_code == 403
+        assert client.get("/api/reports/events/csv", headers=headers).status_code == 403
+
+
+def test_zero_anomaly_normalizes_to_zero():
+    from backend.services.risk_engine import calculate_risk_score
+    assert calculate_risk_score(0, 0, 0, 0, 1)["risk_score"] == 0

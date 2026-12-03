@@ -74,3 +74,15 @@ npm run dev
 
 ### Detection readiness
 `/api/health` checks process liveness; `/api/ready` returns 503 when the database or trained model bundle is unavailable. Stage 2 uses a NumPy Nearest Centroid classifier, not Random Forest; training metrics are not independent validation metrics. Only demo/dataset predictions may be submitted through the prediction API. Existing bearer-token clients remain compatible.
+
+### Windows setup and startup
+From the repository root in PowerShell:
+```powershell
+.\scripts\setup.ps1
+# First installation only: create an administrator interactively
+.\.venv\Scripts\python.exe -m backend.scripts.create_admin
+.\scripts\start.ps1
+.\scripts\check.ps1
+.\scripts\stop.ps1
+```
+The start script binds to loopback; logs and process records live in ignored `.runtime/`. Existing `.env` and database files are retained. Back up the database with the application stopped before switching branches, especially if tracked SQLite sidecars were previously present.

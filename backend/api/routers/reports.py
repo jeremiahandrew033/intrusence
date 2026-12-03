@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 
 from backend.db.session import get_db
 from backend.db.models import TrafficEvent, Alert
-from backend.utils.security import get_current_user
+from backend.utils.security import require_analyst_or_admin
 
 router = APIRouter(prefix="/api/reports", tags=["Reports"])
 
@@ -19,7 +19,7 @@ router = APIRouter(prefix="/api/reports", tags=["Reports"])
 @router.get("/events/csv")
 def export_events_csv(
     db: Session = Depends(get_db),
-    _=Depends(get_current_user),
+    _=Depends(require_analyst_or_admin),
     limit: int = Query(default=1000, ge=1, le=10000),
     prediction: str = Query(default=None),
 ):
@@ -58,7 +58,7 @@ def export_events_csv(
 @router.get("/alerts/csv")
 def export_alerts_csv(
     db: Session = Depends(get_db),
-    _=Depends(get_current_user),
+    _=Depends(require_analyst_or_admin),
     limit: int = Query(default=500, ge=1, le=5000),
 ):
     """Export alerts as CSV."""

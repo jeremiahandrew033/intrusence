@@ -26,13 +26,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   // Restore session on mount
   useEffect(() => {
     const storedToken = localStorage.getItem('ainids_token');
-    const storedUser = localStorage.getItem('ainids_user');
-    if (storedToken && storedUser) {
+    if (!storedToken) { setIsLoading(false); return; }
+    client.defaults.headers.common['Authorization'] = `Bearer ${storedToken}`;
+    client.get('/auth/me').then(res => {
       setToken(storedToken);
-      setUser(JSON.parse(storedUser));
-      client.defaults.headers.common['Authorization'] = `Bearer ${storedToken}`;
-    }
-    setIsLoading(false);
+      setUser(res.data);
+    }).catch(() => {
+      localStorage.removeItem('ainids_token');
+      localStorage.removeItem('ainids_user');
+      delete client.defaults.headers.common['Authorization'];
+    }).finally(() => setIsLoading(false));
   }, []);
 
   const login = async (username: string, password: string) => {

@@ -25,10 +25,10 @@ const SEVERITY_BANDS = [
 ];
 
 const RISK_WEIGHTS = [
-  { component: 'Severity', weight: '35%', description: 'Mapped attack severity (1–10 scale)' },
+  { component: 'Severity', weight: '30%', description: 'Mapped attack severity (1–10 scale)' },
   { component: 'Confidence', weight: '25%', description: 'Model classification confidence' },
   { component: 'Anomaly Score', weight: '20%', description: 'Isolation Forest output (0–1)' },
-  { component: 'Frequency', weight: '10%', description: 'Attack occurrence count' },
+  { component: 'Frequency', weight: '15%', description: 'Attack occurrence count' },
   { component: 'Asset Criticality', weight: '10%', description: 'Target asset criticality level' },
 ];
 
@@ -36,20 +36,23 @@ export default function SettingsPage() {
   const { user } = useAuth();
   const [health, setHealth] = useState<HealthData | null>(null);
   const [checking, setChecking] = useState(false);
+  const [ready, setReady] = useState<{database_ready: boolean; models_ready: boolean} | null>(null);
 
   const checkHealth = async () => {
     setChecking(true);
     try {
       const res = await client.get('/health');
       setHealth(res.data);
+      const readiness = await client.get('/ready', { validateStatus: s => s === 200 || s === 503 });
+      setReady(readiness.data);
     } catch {
-      setHealth(null);
+      setHealth(null); setReady(null);
     } finally {
       setChecking(false);
     }
   };
 
-  useEffect(() => { checkHealth(); }, []);
+  useEffect(() => { checkHealth(); const timer = setInterval(checkHealth, 15000); return () => clearInterval(timer); }, []);
 
   return (
     <div className="p-8 pb-20 max-w-4xl mx-auto fade-in">
@@ -75,9 +78,9 @@ export default function SettingsPage() {
               icon: health ? <CheckCircle size={16} className="text-[#FF3131]" /> : <XCircle size={16} className="text-[#E50914]" />,
               sub: health ? `v${health.version}` : 'Not reachable',
             },
-            { label: 'Database', value: 'SQLite', icon: <Database size={16} className="text-[#FF6B00]" />, sub: 'ainids.db' },
-            { label: 'Stage 1 Model', value: 'Active', icon: <Cpu size={16} className="text-[#E50914]" />, sub: 'Isolation Forest' },
-            { label: 'Stage 2 Model', value: 'Active', icon: <Cpu size={16} className="text-[#FF3131]" />, sub: 'Random Forest' },
+            { label: 'Database', value: ready ? (ready.database_ready ? 'Ready' : 'Unavailable') : 'Unknown', icon: <Database size={16} className="text-[#FF6B00]" />, sub: 'ainids.db' },
+            { label: 'Stage 1 Model', value: ready ? (ready.models_ready ? 'Ready' : 'Unavailable') : 'Unknown', icon: <Cpu size={16} className="text-[#E50914]" />, sub: 'Isolation Forest' },
+            { label: 'Stage 2 Model', value: ready ? (ready.models_ready ? 'Ready' : 'Unavailable') : 'Unknown', icon: <Cpu size={16} className="text-[#FF3131]" />, sub: 'Nearest Centroid' },
           ].map(({ label, value, icon, sub }) => (
             <div key={label} className="rounded-xl p-4 bg-[#181818] border border-[#262626]">
               <div className="flex items-center gap-2 mb-2">{icon}<span className="text-xs text-[#888888]">{label}</span></div>
