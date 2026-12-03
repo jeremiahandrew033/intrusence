@@ -14,19 +14,23 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", ".."))
 
 # Set a valid SECRET_KEY for tests (before importing the app)
 os.environ["SECRET_KEY"] = "test-secret-key-that-is-at-least-32-characters-long-for-testing"
-os.environ["DATABASE_URL"] = "sqlite:///./test_ainids.db"
 
 from backend.main import app
 
 
 @pytest.fixture(scope="module")
-def client():
-    """Create a test client and clean up the test DB after."""
-    with TestClient(app) as c:
-        yield c
-    # Clean up test database
-    if os.path.exists("test_ainids.db"):
-        os.remove("test_ainids.db")
+def client(tmp_path_factory):
+    """Use an isolated temporary SQLite database; never use a developer DB."""
+    path = tmp_path_factory.mktemp("intrusence") / "test.db"
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setenv("DATABASE_URL", f"sqlite:///{path.as_posix()}")
+        from backend.db import session
+        try:
+            with TestClient(app) as c:
+                yield c
+        finally:
+            if session.engine is not None:
+                session.engine.dispose()
 
 
 @pytest.fixture(scope="module")
@@ -81,7 +85,7 @@ class TestAuthentication:
         assert admin_token is not None
         assert len(admin_token) > 0
 
-    def test_login_returns_user_info(self, client: TestClient):
+    def test_login_returns_user_info(self, client: TestClient, admin_token: str):
         response = client.post("/api/auth/login", json={
             "username": "testadmin",
             "password": "testpassword123",
