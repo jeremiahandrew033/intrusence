@@ -16,6 +16,14 @@ class Settings(BaseSettings):
     SECRET_KEY: str
     ALGORITHM: str = "HS256"
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 60
+    COOKIE_SECURE: bool = True
+
+    @field_validator("ACCESS_TOKEN_EXPIRE_MINUTES")
+    @classmethod
+    def valid_session_duration(cls, v: int) -> int:
+        if not 1 <= v <= 1440:
+            raise ValueError("Session duration must be between 1 and 1440 minutes")
+        return v
 
     # ---- Database ----
     DATABASE_URL: str = "sqlite:///./ainids.db"

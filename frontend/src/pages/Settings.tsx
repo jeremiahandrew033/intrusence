@@ -101,7 +101,7 @@ export default function SettingsPage() {
           {[
             { label: 'Username', value: user?.username || '—' },
             { label: 'Role', value: user?.role || '—' },
-            { label: 'Auth Method', value: 'JWT Bearer Token' },
+            { label: 'Auth Method', value: 'HttpOnly browser session' },
           ].map(({ label, value }) => (
             <div key={label}>
               <p className="text-[10px] text-[#888888] uppercase tracking-wider mb-1">{label}</p>
@@ -111,7 +111,7 @@ export default function SettingsPage() {
         </div>
         <div className="mt-4 p-3 rounded-lg text-xs text-[#888888] bg-[#181818] border border-[#262626]">
           <Info size={12} className="inline mr-1.5 text-[#E50914]" />
-          Token expires per the server's ACCESS_TOKEN_EXPIRE_MINUTES setting. Rate-limited to 5 login attempts per 60 seconds.
+          Token expires per the server's ACCESS_TOKEN_EXPIRE_MINUTES setting. Login attempts are rate-limited per client and account.
         </div>
       </section>
 

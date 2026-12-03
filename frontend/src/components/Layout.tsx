@@ -32,9 +32,11 @@ export default function Layout() {
     return () => { clearInterval(t); clearInterval(healthTimer); };
   }, []);
 
-  const handleLogout = () => {
-    logout();
-    navigate('/login');
+  const [logoutError, setLogoutError] = useState(false);
+  const handleLogout = async () => {
+    setLogoutError(false);
+    try { await logout(); navigate('/login'); }
+    catch { setLogoutError(true); }
   };
 
   return (
@@ -86,6 +88,7 @@ export default function Layout() {
             <div className="text-[10px] text-[#888888] mt-0.5">CIC-IDS2017 · v1.0.0</div>
           </div>
 
+          {logoutError && <p role="alert" className="text-xs text-amber-400 mb-2">Sign-out failed. Retry when connected.</p>}
           {/* User info */}
           <div className="flex items-center gap-3 px-1">
             <div className="w-8 h-8 rounded-full flex items-center justify-center flex-shrink-0"

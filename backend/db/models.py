@@ -30,6 +30,15 @@ class User(Base):
     created_at = Column(DateTime, default=utcnow, nullable=False)
 
 
+class AuthSession(Base):
+    """Revocable session record; stores a token digest, never the raw token."""
+    __tablename__ = "auth_sessions"
+
+    token_digest = Column(String(64), primary_key=True)
+    user_id = Column(Integer, ForeignKey("users.id"), nullable=False, index=True)
+    expires_at = Column(DateTime, nullable=False, index=True)
+
+
 class TrafficEvent(Base):
     __tablename__ = "traffic_events"
 

@@ -189,3 +189,31 @@ def test_role_permissions(client, role):
 def test_zero_anomaly_normalizes_to_zero():
     from backend.services.risk_engine import calculate_risk_score
     assert calculate_risk_score(0, 0, 0, 0, 1)["risk_score"] == 0
+
+
+BROWSER_HEADERS = {"Origin": "http://localhost:5173", "X-Intrusence-CSRF": "1"}
+
+
+def test_browser_session_csrf_and_revocation(client, admin_token, monkeypatch):
+    monkeypatch.setenv("COOKIE_SECURE", "false")
+    credentials = {"username": "testadmin", "password": "testpassword123"}
+    assert client.post("/api/auth/session", json=credentials).status_code == 403
+    login = client.post("/api/auth/session", json=credentials, headers=BROWSER_HEADERS)
+    assert login.status_code == 200
+    assert "access_token" not in login.json()
+    assert "httponly" in login.headers["set-cookie"].lower()
+    assert "samesite=strict" in login.headers["set-cookie"].lower()
+    raw = login.cookies.get("intrusence_session")
+    assert client.get("/api/auth/me").status_code == 200
+    assert client.post("/api/auth/logout").status_code == 403
+    assert client.post("/api/auth/logout", headers={**BROWSER_HEADERS, "Origin": "https://untrusted.invalid"}).status_code == 403
+    assert client.post("/api/auth/logout", headers=BROWSER_HEADERS).status_code == 204
+    assert client.get("/api/auth/me", headers={"Authorization": f"Bearer {raw}"}).status_code == 401
+    assert client.get("/api/auth/me").status_code == 401
+
+
+def test_bearer_logout(client):
+    login = client.post("/api/auth/login", json={"username":"testadmin","password":"testpassword123"})
+    headers = {"Authorization": "Bearer " + login.json()["access_token"]}
+    assert client.post("/api/auth/logout", headers=headers).status_code == 204
+    assert client.get("/api/auth/me", headers=headers).status_code == 401

@@ -86,3 +86,6 @@ From the repository root in PowerShell:
 .\scripts\stop.ps1
 ```
 The start script binds to loopback; logs and process records live in ignored `.runtime/`. Existing `.env` and database files are retained. Back up the database with the application stopped before switching branches, especially if tracked SQLite sidecars were previously present.
+
+### Browser sessions
+The browser uses HttpOnly, SameSite=Strict cookies. Existing browser users must sign in again. For local HTTP development with an existing `.env`, add `COOKIE_SECURE=false`; use `COOKIE_SECURE=true` with HTTPS. Set `ALLOWED_ORIGINS` to the exact trusted frontend origin(s). API clients can still obtain a bearer token using `/api/auth/login`; all newly issued sessions are revocable via `/api/auth/logout`. Previously issued tokens without session records will no longer authenticate. Login throttling is per process; deploy a shared limiter before multi-worker production use.

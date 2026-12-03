@@ -4,15 +4,18 @@ Security utilities: password hashing and JWT token management.
 
 from datetime import datetime, timedelta, timezone
 from typing import Optional
+from hashlib import sha256
+from uuid import uuid4
 
 from jose import JWTError, jwt
 from passlib.context import CryptContext
-from fastapi import Depends, HTTPException, status
+from fastapi import Depends, HTTPException, status, Request
 from fastapi.security import OAuth2PasswordBearer
 from sqlalchemy.orm import Session
 
 from backend.db.session import get_db
-from backend.db.models import User
+from backend.db.models import User, AuthSession
+from backend.config.settings import get_settings
 
 # ---- Password hashing (bcrypt) ----
 pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto")
@@ -29,7 +32,8 @@ def verify_password(plain_password: str, hashed_password: str) -> bool:
 
 
 # ---- JWT ----
-oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/api/auth/login")
+oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/api/auth/login", auto_error=False)
+COOKIE_NAME = "intrusence_session"
 
 # These are set at startup from Settings
 _secret_key: str = ""
@@ -49,7 +53,7 @@ def create_access_token(data: dict, expires_delta: Optional[timedelta] = None) -
     """Create a signed JWT with an expiry."""
     to_encode = data.copy()
     expire = datetime.now(timezone.utc) + (expires_delta or timedelta(minutes=_expire_minutes))
-    to_encode.update({"exp": expire})
+    to_encode.update({"exp": expire, "jti": uuid4().hex})
     return jwt.encode(to_encode, _secret_key, algorithm=_algorithm)
 
 
@@ -66,24 +70,48 @@ def decode_access_token(token: str) -> dict:
         )
 
 
-def get_current_user(
-    token: str = Depends(oauth2_scheme),
-    db: Session = Depends(get_db),
-) -> User:
-    """FastAPI dependency: extract user from JWT, look up in DB."""
+def token_digest(token: str) -> str:
+    return sha256(token.encode("utf-8")).hexdigest()
+
+
+def issue_session(db: Session, user: User) -> str:
+    now = datetime.now(timezone.utc)
+    expires = now + timedelta(minutes=_expire_minutes)
+    token = create_access_token({"sub": user.username, "role": user.role})
+    db.query(AuthSession).filter(AuthSession.expires_at <= now.replace(tzinfo=None)).delete()
+    db.add(AuthSession(token_digest=token_digest(token), user_id=user.id,
+                       expires_at=expires.replace(tzinfo=None)))
+    db.commit()
+    return token
+
+
+def require_browser_origin(request: Request) -> None:
+    """Protect browser writes, including login, with an exact origin and custom header."""
+    origin = request.headers.get("origin")
+    if origin not in get_settings().allowed_origins_list or request.headers.get("x-intrusence-csrf") != "1":
+        raise HTTPException(status_code=403, detail="Browser request origin or CSRF header invalid")
+
+
+def session_token(request: Request, bearer: Optional[str] = Depends(oauth2_scheme)) -> str:
+    if bearer:
+        return bearer
+    token = request.cookies.get(COOKIE_NAME)
+    if not token:
+        raise HTTPException(status_code=401, detail="Authentication required",
+                            headers={"WWW-Authenticate": "Bearer"})
+    if request.method not in {"GET", "HEAD", "OPTIONS"}:
+        require_browser_origin(request)
+    return token
+
+
+def get_current_user(token: str = Depends(session_token), db: Session = Depends(get_db)) -> User:
     payload = decode_access_token(token)
-    username: Optional[str] = payload.get("sub")
-    if username is None:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Token missing subject claim",
-        )
-    user = db.query(User).filter(User.username == username).first()
-    if user is None:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="User not found",
-        )
+    record = db.get(AuthSession, token_digest(token))
+    if record is None or record.expires_at <= datetime.now(timezone.utc).replace(tzinfo=None):
+        raise HTTPException(status_code=401, detail="Session expired or revoked")
+    user = db.get(User, record.user_id)
+    if user is None or user.username != payload.get("sub"):
+        raise HTTPException(status_code=401, detail="User not found")
     if user.role not in {"admin", "analyst", "viewer"}:
         raise HTTPException(status_code=403, detail="Unsupported user role")
     return user
