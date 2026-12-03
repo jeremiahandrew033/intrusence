@@ -70,7 +70,11 @@ async def lifespan(app: FastAPI):
 
     logger.info("Intrusence backend started successfully.")
 
-    yield  # App runs here
+    try:
+        yield  # App runs here
+    finally:
+        from backend.services.simulation_engine import stop_simulation
+        await stop_simulation()
 
     logger.info("Intrusence backend shutting down.")
 
@@ -113,3 +117,21 @@ def health_check():
         "service": "Intrusence",
         "version": "0.1.0",
     }
+
+
+@app.get("/api/ready", tags=["System"])
+def readiness_check():
+    from fastapi.responses import JSONResponse
+    from sqlalchemy import text
+    from backend.db import session
+    from backend.services.inference_engine import models_loaded
+    try:
+        with session.engine.connect() as conn:
+            conn.execute(text("SELECT 1"))
+        database = True
+    except Exception:
+        database = False
+    ready = database and models_loaded()
+    return JSONResponse(status_code=200 if ready else 503,
+                        content={"status": "ready" if ready else "degraded",
+                                 "database_ready": database, "models_ready": models_loaded()})

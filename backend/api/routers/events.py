@@ -2,16 +2,20 @@
 Events and Alerts routers — paginated queries with filters.
 """
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, Query, HTTPException
+from pydantic import BaseModel
+from typing import Literal
+from datetime import datetime, timezone
 from sqlalchemy.orm import Session
 from sqlalchemy import desc
 from typing import Optional
 
 from backend.db.session import get_db
-from backend.db.models import TrafficEvent, Alert
+from backend.db.models import TrafficEvent, Alert, AlertAuditLog, User
+from backend.utils.security import get_current_user, require_analyst_or_admin
 
 # ── Events ────────────────────────────────────────────────────────────────────
-events_router = APIRouter(prefix="/api/events", tags=["Events"])
+events_router = APIRouter(prefix="/api/events", tags=["Events"], dependencies=[Depends(get_current_user)])
 
 
 @events_router.get("")
@@ -70,7 +74,7 @@ def list_events(
 
 
 # ── Alerts ────────────────────────────────────────────────────────────────────
-alerts_router = APIRouter(prefix="/api/alerts", tags=["Alerts"])
+alerts_router = APIRouter(prefix="/api/alerts", tags=["Alerts"], dependencies=[Depends(get_current_user)])
 
 
 @alerts_router.get("")
@@ -108,20 +112,42 @@ def list_alerts(
     ]
 
 
+class AlertStatusUpdate(BaseModel):
+    status: Literal["NEW", "INVESTIGATING", "RESOLVED", "FALSE_POSITIVE"]
+
+
 @alerts_router.patch("/{alert_id}/status")
-def update_alert_status(alert_id: int, body: dict, db: Session = Depends(get_db)):
-    """Update alert status (NEW / INVESTIGATING / RESOLVED / FALSE_POSITIVE)."""
-    alert = db.query(Alert).filter(Alert.id == alert_id).first()
-    if not alert:
-        from fastapi import HTTPException
+def update_alert_status(alert_id: int, body: AlertStatusUpdate,
+                        db: Session = Depends(get_db),
+                        user: User = Depends(require_analyst_or_admin)):
+    """Record status and actor atomically; repeated requests are no-ops."""
+    alert = db.get(Alert, alert_id)
+    if alert is None:
         raise HTTPException(status_code=404, detail="Alert not found")
-    
-    new_status = body.get("status", "").upper()
-    valid = {"NEW", "INVESTIGATING", "RESOLVED", "FALSE_POSITIVE"}
-    if new_status not in valid:
-        from fastapi import HTTPException
-        raise HTTPException(status_code=400, detail=f"Invalid status. Must be one of: {valid}")
-    
-    alert.status = new_status
-    db.commit()
-    return {"id": alert_id, "status": new_status}
+    old_status = alert.status
+    if old_status == body.status:
+        return {"id": alert_id, "status": old_status}
+    try:
+        # Compare-and-set prevents lost updates and contradictory audit records.
+        updated = db.query(Alert).filter(Alert.id == alert_id, Alert.status == old_status).update(
+            {Alert.status: body.status, Alert.updated_by: user.username,
+             Alert.updated_at: datetime.now(timezone.utc)}, synchronize_session=False)
+        if updated != 1:
+            raise HTTPException(status_code=409, detail="Alert changed; refresh and retry")
+        db.add(AlertAuditLog(alert_id=alert_id, user_id=user.id,
+                             old_status=old_status, new_status=body.status))
+        db.commit()
+    except Exception:
+        db.rollback()
+        raise
+    return {"id": alert_id, "status": body.status}
+
+
+@alerts_router.get("/{alert_id}/history")
+def alert_history(alert_id: int, db: Session = Depends(get_db),
+                  user: User = Depends(require_analyst_or_admin)):
+    if db.get(Alert, alert_id) is None:
+        raise HTTPException(status_code=404, detail="Alert not found")
+    rows = db.query(AlertAuditLog).filter_by(alert_id=alert_id).order_by(AlertAuditLog.id.desc()).limit(100).all()
+    return [{"user_id": row.user_id, "old_status": row.old_status,
+             "new_status": row.new_status, "timestamp": row.timestamp.isoformat()} for row in rows]

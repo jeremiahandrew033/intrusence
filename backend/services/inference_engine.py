@@ -13,9 +13,11 @@ from datetime import datetime, timezone
 from typing import Optional
 
 import numpy as np
+import joblib
+from threading import RLock
 
 from backend.services.ml_pipeline import (
-    FEATURE_COLS, ATTACK_SEVERITY_MAP, preprocess_single,
+    FEATURE_COLS, ATTACK_SEVERITY_MAP, SCALER_PATH,
 )
 from backend.services.risk_engine import calculate_risk_score
 from backend.db.models import TrafficEvent, Alert
@@ -23,33 +25,42 @@ from backend.db.models import TrafficEvent, Alert
 logger = logging.getLogger("ainids.inference")
 
 # ── Model cache (loaded at startup or on first use) ──────────────────────────
-_stage1_model = None
-_stage2_model = None
-_stage2_le = None
-_models_loaded = False
+_bundle = None
+_model_lock = RLock()
+
+
+class ModelUnavailableError(RuntimeError):
+    """Required detection artifacts are absent or unusable."""
 
 
 def load_models() -> bool:
-    """Load both ML models from disk. Returns True if successful."""
-    global _stage1_model, _stage2_model, _stage2_le, _models_loaded
-
+    """Validate a complete candidate bundle before publishing it."""
+    global _bundle
     from backend.services import stage1_isolation_forest as s1
     from backend.services import stage2_random_forest as s2
-
-    _stage1_model = s1.load_model()
-    _stage2_model, _stage2_le = s2.load_model()
-    _models_loaded = _stage1_model is not None and _stage2_model is not None
-
-    if _models_loaded:
-        logger.info("Both ML models loaded successfully.")
-    else:
-        logger.warning("One or both ML models not found. Run train_models.py first.")
-
-    return _models_loaded
+    with _model_lock:
+        try:
+            stage1 = s1.load_model()
+            stage2, encoder = s2.load_model()
+            if stage1 is None or stage2 is None or encoder is None or not SCALER_PATH.is_file():
+                raise ModelUnavailableError("Required model artifacts missing")
+            scaler = joblib.load(SCALER_PATH)
+            probe = scaler.transform(np.zeros((1, len(FEATURE_COLS)), dtype=np.float32))
+            if probe.shape != (1, len(FEATURE_COLS)) or not np.isfinite(probe).all():
+                raise ValueError("Invalid scaler output")
+            scores = s1.predict_anomaly_score(stage1, probe)
+            labels, confidence, _ = s2.predict(stage2, encoder, probe)
+            if not np.isfinite(scores).all() or not np.isfinite(confidence).all() or len(labels) != 1:
+                raise ValueError("Invalid model output")
+            _bundle = (stage1, stage2, encoder, scaler)
+            return True
+        except Exception:
+            logger.exception("Model load failed; retaining any previously validated bundle")
+            return False
 
 
 def models_loaded() -> bool:
-    return _models_loaded
+    return _bundle is not None
 
 
 def _severity_to_band(risk_score: float) -> str:
@@ -75,32 +86,37 @@ def predict_from_features(
 
     Returns a result dict (does NOT write to DB).
     """
-    if not _models_loaded:
+    if _bundle is None:
         load_models()
-
-    # Preprocess
-    X = preprocess_single(features)
-
-    # Stage 1 — Anomaly Score
-    if _stage1_model is not None:
-        from backend.services.stage1_isolation_forest import predict_anomaly_score, is_anomaly
-        anomaly_score_arr = predict_anomaly_score(_stage1_model, X)
-        anomaly_score = float(anomaly_score_arr[0])
-        is_anom = bool(is_anomaly(_stage1_model, X)[0])
-    else:
-        # Fallback if model not trained
-        anomaly_score = 0.0
-        is_anom = False
-
-    # Stage 2 — Classification
-    if _stage2_model is not None and _stage2_le is not None:
-        from backend.services.stage2_random_forest import predict as rf_predict
-        labels, confidences, _ = rf_predict(_stage2_model, _stage2_le, X)
-        predicted_label = labels[0]
+    bundle = _bundle
+    if bundle is None:
+        raise ModelUnavailableError("Detection unavailable; train or restore the models")
+    stage1, stage2, encoder, scaler = bundle
+    missing = set(FEATURE_COLS) - features.keys()
+    if missing:
+        raise ValueError(f"Missing {len(missing)} required features")
+    try:
+        row = np.array([float(features[col]) for col in FEATURE_COLS], dtype=np.float64)
+    except (TypeError, ValueError, OverflowError) as exc:
+        raise ValueError("Features must contain finite numeric values") from exc
+    if not np.isfinite(row).all() or (np.abs(row) > 1e12).any():
+        raise ValueError("Features must be finite and within supported bounds")
+    from backend.services.stage1_isolation_forest import predict_anomaly_score, is_anomaly
+    from backend.services.stage2_random_forest import predict as classify
+    try:
+        X = scaler.transform(row.reshape(1, -1))
+        if not np.isfinite(X).all():
+            raise ValueError("Nonfinite scaled features")
+        anomaly_score = float(predict_anomaly_score(stage1, X)[0])
+        is_anom = bool(is_anomaly(stage1, X)[0])
+        labels, confidences, _ = classify(stage2, encoder, X)
+        predicted_label = str(labels[0])
         confidence = float(confidences[0])
-    else:
-        predicted_label = "BENIGN"
-        confidence = 0.5
+        if not np.isfinite([anomaly_score, confidence]).all() or not 0 <= confidence <= 1:
+            raise ValueError("Invalid prediction output")
+    except Exception as exc:
+        logger.exception("Detection failed")
+        raise ModelUnavailableError("Detection pipeline failed") from exc
 
     is_malicious = predicted_label != "BENIGN"
     attack_severity = ATTACK_SEVERITY_MAP.get(predicted_label, 0)

@@ -66,7 +66,7 @@ def main():
 
     # ── Stage 2: Random Forest ───────────────────────────────────────────────
     logger.info("=" * 60)
-    logger.info("STAGE 2 — Random Forest (Attack Classification)")
+    logger.info("STAGE 2 — Nearest Centroid (Attack Classification)")
     logger.info("=" * 60)
     from backend.services import stage2_random_forest as s2
     s2_metrics = s2.train(X_scaled, y_multiclass)
@@ -103,9 +103,9 @@ def main():
             is_active=True,
         ))
         db.add(MLModel(
-            name="Random Forest Classifier",
+            name="Nearest Centroid Classifier",
             version="v1.0",
-            algorithm="RandomForestClassifier",
+            algorithm="NumpyCentroidClassifier",
             accuracy=s2_metrics.get("accuracy"),
             precision=None,
             recall=None,

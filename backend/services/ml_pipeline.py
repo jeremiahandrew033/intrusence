@@ -84,7 +84,7 @@ def load_dataset(csv_path: str | Path) -> pd.DataFrame:
     if LABEL_COL not in df.columns:
         raise ValueError(f"Dataset has no '{LABEL_COL}' column.")
 
-    df = df[available + [LABEL_COL]].copy()
+    df = df[FEATURE_COLS + [LABEL_COL]].copy()
 
     # Replace inf/NaN
     df.replace([np.inf, -np.inf], np.nan, inplace=True)

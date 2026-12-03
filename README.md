@@ -57,14 +57,12 @@
 
 **1. Train the ML Models (Required Once):**
 ```bash
-cd backend
 python -m backend.scripts.train_models
 ```
 
 **2. Start the Backend (Uvicorn Server):**
 ```bash
-cd backend
-python -m uvicorn backend.main:app --reload --port 8000
+python -m uvicorn backend.main:app --reload --host 127.0.0.1 --port 8000
 ```
 
 **2. Start the Frontend (Vite Dev Server):**
@@ -73,3 +71,6 @@ cd frontend
 npm run dev
 ```
 *(The React dashboard is accessible at http://localhost:5173)*
+
+### Detection readiness
+`/api/health` checks process liveness; `/api/ready` returns 503 when the database or trained model bundle is unavailable. Stage 2 uses a NumPy Nearest Centroid classifier, not Random Forest; training metrics are not independent validation metrics. Only demo/dataset predictions may be submitted through the prediction API. Existing bearer-token clients remain compatible.

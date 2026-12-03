@@ -113,7 +113,7 @@ def _random_features_for_label(label: str, port_range: tuple, packet_range: tupl
 
 async def _run_simulation(db_factory, alert_threshold: int, events_per_second: float, session_id: int):
     """Main async simulation loop."""
-    global _session_stats
+    global _session_stats, _running
 
     weights = [p[1] for p in ATTACK_PROFILES]
     interval = 1.0 / events_per_second
@@ -168,10 +168,12 @@ async def _run_simulation(db_factory, alert_threshold: int, events_per_second: f
         except asyncio.CancelledError:
             logger.info("Simulation task cancelled.")
             break
-        except Exception as e:
-            logger.error(f"Simulation error: {e}", exc_info=True)
-            await asyncio.sleep(1)
+        except Exception:
+            logger.exception("Simulation stopped after a detection or database failure")
+            _session_stats["error"] = "Simulation failed; check server logs"
+            break
 
+    _running = False
     _session_stats["running"] = False
     logger.info("Simulation stopped.")
 
@@ -183,7 +185,7 @@ def start_simulation(db_factory, alert_threshold: int = 30, events_per_second: f
     """
     global _task, _running, _session_stats
 
-    if _running:
+    if _running or (_task is not None and not _task.done()):
         return False
 
     # Create a monitoring session record
@@ -207,17 +209,24 @@ def start_simulation(db_factory, alert_threshold: int = 30, events_per_second: f
     return True
 
 
-def stop_simulation() -> bool:
-    """Stop the simulation. Returns True if it was running."""
+async def stop_simulation() -> bool:
+    """Cancel and await the task on its owning event loop."""
     global _running, _task
-
-    if not _running:
+    task = _task
+    if task is None or task.done():
+        _running = False
+        _session_stats["running"] = False
         return False
-
     _running = False
-    if _task and not _task.done():
-        _task.cancel()
-    _task = None
+    task.cancel()
+    try:
+        await task
+    except asyncio.CancelledError:
+        pass
+    finally:
+        if _task is task:
+            _task = None
+            _session_stats["running"] = False
     return True
 
 

@@ -56,7 +56,7 @@ def create_access_token(data: dict, expires_delta: Optional[timedelta] = None) -
 def decode_access_token(token: str) -> dict:
     """Decode and validate a JWT. Raises HTTPException on failure."""
     try:
-        payload = jwt.decode(token, _secret_key, algorithms=[_algorithm])
+        payload = jwt.decode(token, _secret_key, algorithms=[_algorithm], options={"require_exp": True, "require_sub": True})
         return payload
     except JWTError:
         raise HTTPException(
@@ -84,6 +84,8 @@ def get_current_user(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="User not found",
         )
+    if user.role not in {"admin", "analyst", "viewer"}:
+        raise HTTPException(status_code=403, detail="Unsupported user role")
     return user
 
 
@@ -94,4 +96,11 @@ def require_admin(current_user: User = Depends(get_current_user)) -> User:
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Admin access required",
         )
+    return current_user
+
+
+def require_analyst_or_admin(current_user: User = Depends(get_current_user)) -> User:
+    """Allow only authenticated users with a write-capable role."""
+    if current_user.role not in {"admin", "analyst"}:
+        raise HTTPException(status_code=403, detail="Analyst or admin access required")
     return current_user

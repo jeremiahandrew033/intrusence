@@ -5,8 +5,9 @@ from datetime import datetime, timedelta, timezone
 
 from backend.db.session import get_db
 from backend.db.models import TrafficEvent, Alert
+from backend.utils.security import get_current_user
 
-router = APIRouter(prefix="/api/dashboard", tags=["Dashboard"])
+router = APIRouter(prefix="/api/dashboard", tags=["Dashboard"], dependencies=[Depends(get_current_user)])
 
 def utcnow():
     return datetime.now(timezone.utc)
@@ -24,7 +25,7 @@ def get_dashboard_stats(db: Session = Depends(get_db)):
     recent_events = db.query(TrafficEvent).filter(TrafficEvent.risk_score > 0).order_by(TrafficEvent.timestamp.desc()).limit(100).all()
     avg_risk = sum(e.risk_score for e in recent_events) / len(recent_events) if recent_events else 0.0
     
-    active_threats = db.query(Alert).filter(Alert.status != "RESOLVED").count()
+    active_threats = db.query(Alert).filter(Alert.status.in_(["NEW", "INVESTIGATING"])).count()
     
     # Get 5 most recent threats for the feed
     feed_events = db.query(TrafficEvent).filter(TrafficEvent.prediction == "MALICIOUS").order_by(TrafficEvent.timestamp.desc()).limit(5).all()

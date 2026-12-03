@@ -66,7 +66,7 @@ class TestHealthCheck:
         assert response.status_code == 200
         data = response.json()
         assert data["status"] == "healthy"
-        assert data["service"] == "AI-NIDS"
+        assert data["service"] == "Intrusence"
 
     def test_health_has_version(self, client: TestClient):
         response = client.get("/api/health")
@@ -135,3 +135,31 @@ class TestProtectedRoutes:
             headers={"Authorization": "Bearer invalid.token.here"},
         )
         assert response.status_code == 401
+
+
+"""Regression checks for protected routes and fail-safe detection (isolated test DB)."""
+import pytest
+from backend.services import inference_engine as inference
+
+
+@pytest.mark.parametrize("path", ["/api/dashboard/stats", "/api/dashboard/trend", "/api/dashboard/threats", "/api/events", "/api/alerts", "/api/ml/status", "/api/analytics/summary", "/api/reports/events/csv"])
+def test_protected_reads(client, path):
+    assert client.get(path).status_code == 401
+
+
+def test_unauthenticated_alert_update(client):
+    assert client.patch("/api/alerts/1/status", json={"status": "RESOLVED"}).status_code == 401
+
+
+def test_missing_models_fail_closed(monkeypatch):
+    monkeypatch.setattr(inference, "_bundle", None)
+    monkeypatch.setattr(inference, "load_models", lambda: False)
+    with pytest.raises(inference.ModelUnavailableError):
+        inference.predict_from_features({})
+
+
+def test_unavailable_prediction_returns_503(client, admin_token, monkeypatch):
+    monkeypatch.setattr(inference, "_bundle", None)
+    monkeypatch.setattr(inference, "load_models", lambda: False)
+    response = client.post("/api/ml/predict", headers={"Authorization": f"Bearer {admin_token}"}, json={"features": {}, "data_source": "demo"})
+    assert response.status_code == 503
