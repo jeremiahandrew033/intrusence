@@ -20,7 +20,7 @@ from backend.services.ml_pipeline import (
 from backend.services.risk_engine import calculate_risk_score
 from backend.db.models import TrafficEvent, Alert
 
-logger = logging.getLogger("ainids.inference")
+logger = logging.getLogger("intrusence.inference")
 
 # ── Model cache (loaded at startup or on first use) ──────────────────────────
 _stage1_model = None
@@ -161,6 +161,7 @@ def write_event_to_db(
         protocol=result.get("protocol", "TCP"),
         packet_count=packet_count,
         byte_count=byte_count,
+        is_anomaly=result.get("is_anomaly"),
         prediction=result["prediction"],
         attack_type=result.get("attack_type"),
         confidence=result["confidence"],

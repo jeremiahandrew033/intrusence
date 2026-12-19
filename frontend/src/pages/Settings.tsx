@@ -5,8 +5,10 @@ import { PageHeader, Spinner } from '../components/shared';
 import { useAuth } from '../context/AuthContext';
 
 interface HealthData {
-  status: string;
-  service: string;
+  db_dialect: string;
+  db_filename: string | null;
+  models_loaded: boolean;
+  risk_weights: Record<string, number>;
   version: string;
 }
 
@@ -24,30 +26,20 @@ const SEVERITY_BANDS = [
   { range: '80 – 100', label: 'CRITICAL', color: '#FF3131', desc: 'Immediate response required' },
 ];
 
-const RISK_WEIGHTS = [
-  { component: 'Severity', weight: '30%', description: 'Mapped attack severity (1–10 scale)' },
-  { component: 'Confidence', weight: '25%', description: 'Model classification confidence' },
-  { component: 'Anomaly Score', weight: '20%', description: 'Isolation Forest output (0–1)' },
-  { component: 'Frequency', weight: '15%', description: 'Attack occurrence count' },
-  { component: 'Asset Criticality', weight: '10%', description: 'Target asset criticality level' },
-];
-
 export default function SettingsPage() {
   const { user } = useAuth();
   const [health, setHealth] = useState<HealthData | null>(null);
-  const [checking, setChecking] = useState(false);
-  const [modelsLoaded, setModelsLoaded] = useState<boolean | null>(null);
+  const [checking, setChecking] = useState(true);
+  const modelsLoaded = health?.models_loaded ?? null;
 
   const checkHealth = async () => {
     setChecking(true);
     try {
-      const res = await client.get('/health');
+      const res = await client.get<HealthData>('/system/info');
       setHealth(res.data);
-      const modelStatus = await client.get('/ml/status');
-      setModelsLoaded(modelStatus.data.models_loaded);
     } catch {
       setHealth(null);
-      setModelsLoaded(null);
+
     } finally {
       setChecking(false);
     }
@@ -59,6 +51,7 @@ export default function SettingsPage() {
     <div className="p-8 pb-20 max-w-4xl mx-auto page-enter">
       <PageHeader title="Settings" subtitle="System configuration · model info · dataset reference" />
 
+      {!checking && !health && <p role="alert">Cannot reach the Intrusence backend</p>}
       {/* System Status */}
       <section className="glass-panel p-6 mb-5">
         <div className="flex items-center justify-between mb-5">
@@ -75,11 +68,11 @@ export default function SettingsPage() {
           {[
             {
               label: 'Backend API',
-              value: health ? 'Online' : 'Offline',
+              value: checking ? 'Checking…' : health ? 'Online' : 'Unavailable',
               icon: health ? <CheckCircle size={16} className="text-[#FF3131]" /> : <XCircle size={16} className="text-[#E50914]" />,
               sub: health ? `v${health.version}` : 'Not reachable',
             },
-            { label: 'Database', value: 'SQLite', icon: <Database size={16} className="text-[#FF6B00]" />, sub: 'ainids.db' },
+            { label: 'Database', value: health?.db_dialect ?? 'Unknown', icon: <Database size={16} className="text-[#FF6B00]" />, sub: health?.db_filename },
             { label: 'Stage 1 Model', value: modelsLoaded === null ? 'Unknown' : modelsLoaded ? 'Loaded' : 'Unavailable', icon: <Cpu size={16} className="text-[#E50914]" />, sub: 'Isolation Forest' },
             { label: 'Stage 2 Model', value: modelsLoaded === null ? 'Unknown' : modelsLoaded ? 'Loaded' : 'Unavailable', icon: <Cpu size={16} className="text-[#FF3131]" />, sub: 'Random Forest / Centroid' },
           ].map(({ label, value, icon, sub }) => (
@@ -132,15 +125,15 @@ export default function SettingsPage() {
               <tr>
                 <th>Component</th>
                 <th>Weight</th>
-                <th>Description</th>
+
               </tr>
             </thead>
             <tbody>
-              {RISK_WEIGHTS.map((r) => (
-                <tr key={r.component}>
-                  <td className="font-semibold text-[#F5F5F5]">{r.component}</td>
-                  <td><span className="badge badge-new">{r.weight}</span></td>
-                  <td className="text-[#888888]">{r.description}</td>
+              {Object.entries(health?.risk_weights ?? {}).map(([key, weight]) => (
+                <tr key={key}>
+                  <td className="font-semibold text-[#F5F5F5]">{key.replace(/_/g, ' ')}</td>
+                  <td><span className="badge badge-new">{weight.toLocaleString('en-US', { style: 'percent', maximumFractionDigits: 3 })}</span></td>
+
                 </tr>
               ))}
             </tbody>

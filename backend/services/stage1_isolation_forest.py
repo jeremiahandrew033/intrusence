@@ -10,7 +10,7 @@ import numpy as np
 from pathlib import Path
 import joblib
 
-logger = logging.getLogger("ainids.ml.stage1")
+logger = logging.getLogger("intrusence.ml.stage1")
 
 MODELS_DIR = Path(__file__).resolve().parent.parent.parent / "models"
 MODEL_PATH = MODELS_DIR / "stage1_isolation_forest.joblib"

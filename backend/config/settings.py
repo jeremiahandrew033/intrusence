@@ -1,5 +1,5 @@
 """
-AI-NIDS Backend Configuration.
+Intrusence Backend Configuration.
 
 Reads settings from environment variables (via .env file).
 The app refuses to start if SECRET_KEY is missing or set to the placeholder.

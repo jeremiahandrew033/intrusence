@@ -16,7 +16,7 @@ from datetime import datetime, timezone
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent))
 
-logger = logging.getLogger("ainids.train")
+logger = logging.getLogger("intrusence.train")
 
 SYNTHETIC_CSV = Path(__file__).resolve().parent.parent.parent / "datasets" / "demo" / "synthetic_cicids2017.csv"
 
@@ -41,7 +41,7 @@ def split_indices(labels):
 
 def main():
     logging.basicConfig(level=logging.INFO, format="%(asctime)s | %(levelname)-8s | %(name)s | %(message)s")
-    parser = argparse.ArgumentParser(description="Train AI-NIDS ML models.")
+    parser = argparse.ArgumentParser(description="Train Intrusence ML models.")
     parser.add_argument("--csv", type=str, default=None, help="Path to CIC-IDS2017 CSV dataset.")
     parser.add_argument("--classifier", choices=["random-forest", "centroid"], default="random-forest",
                         help="Stage 2 classifier. Use centroid if scikit-learn cannot load.")

@@ -12,7 +12,7 @@ from pathlib import Path
 import joblib
 import logging
 
-logger = logging.getLogger("ainids.ml")
+logger = logging.getLogger("intrusence.ml")
 
 # ─── Feature columns expected in the dataset ────────────────────────────────
 FEATURE_COLS = [

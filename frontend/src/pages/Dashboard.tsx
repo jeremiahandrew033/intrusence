@@ -1,3 +1,4 @@
+import { onlyDemo } from '../api/traffic';
 import { useState, useEffect, useCallback } from 'react';
 import {
   AreaChart, Area, XAxis, YAxis, CartesianGrid, ResponsiveContainer,
@@ -15,6 +16,7 @@ import {
 
 // ── Types ────────────────────────────────────────────────────────────────────
 interface DashboardStats {
+  dataSources: string[];
   totalTraffic: number;
   anomaliesDetected: number;
   currentRiskScore: number;
@@ -145,7 +147,6 @@ export default function Dashboard() {
   const [stats, setStats] = useState<DashboardStats | null>(null);
   const [trend, setTrend] = useState<any[]>([]);
   const [threats, setThreats] = useState<any[]>([]);
-  const [isDemo, setIsDemo] = useState(false);
   const [lastRefresh, setLastRefresh] = useState<Date>(new Date());
 
   const RISK_COMPONENTS = [
@@ -154,7 +155,7 @@ export default function Dashboard() {
     { label: 'Anomaly Score', key: 'anomaly_score', color: '#FF6B00' },
     { label: 'Frequency', key: 'attack_frequency', color: '#FFB000' },
     { label: 'Criticality', key: 'asset_criticality', color: '#888888' },
-  ].map(c => ({ ...c, value: stats?.riskComponents?.[c.key] ?? 0 }));
+  ].map(c => ({ ...c, value: stats?.riskComponents?.[c.key] }));
 
   const fetchData = useCallback(async () => {
     try {
@@ -166,13 +167,11 @@ export default function Dashboard() {
       setStats(s.data);
       setTrend(t.data);
       setThreats(th.data);
-      setIsDemo(false);
       setLastRefresh(new Date());
     } catch {
       setStats(null);
       setTrend([]);
       setThreats([]);
-      setIsDemo(true);
     } finally {
       setLoading(false);
 
@@ -196,18 +195,20 @@ export default function Dashboard() {
     );
   }
 
-  const score = stats?.currentRiskScore ?? 0;
+  if (!stats) return (
+    <div className="p-8" role="alert">Cannot reach the Intrusence backend
+      <button className="btn btn-ghost ml-4" onClick={fetchData}>Retry</button>
+    </div>
+  );
+  const score = stats.currentRiskScore;
 
   return (
     <div className="p-8 pb-20 max-w-screen-2xl mx-auto page-enter">
       {/* Header */}
       <PageHeader title="Real-Time Intelligence" subtitle="AI-powered network monitoring · CIC-IDS2017 Dataset">
         <div className="flex items-center gap-2">
-          <span className={`pulse-dot ${isDemo ? 'bg-[#FFB000]' : 'bg-[#FF3131]'}`}
-            style={{ color: isDemo ? '#FFB000' : '#FF3131' }} />
-          <span className="text-xs text-[#888888]">
-            {isDemo ? 'Backend unavailable' : 'Connected'}
-          </span>
+          <span className="pulse-dot bg-[#FF3131]" style={{ color: '#FF3131' }} />
+          <span className="text-xs text-[#888888]">Connected</span>
         </div>
         <span className="text-xs text-[#888888]">
           Updated {lastRefresh.toLocaleTimeString()}
@@ -216,16 +217,20 @@ export default function Dashboard() {
           <RefreshCw size={13} />
         </button>
       </PageHeader>
+      {onlyDemo(stats.dataSources ?? []) && (
+        <div role="status" className="mb-5 rounded-xl border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-amber-300">
+          Synthetic demo traffic
+        </div>
+      )}
 
       {/* ── Row 1: Stats + Gauge ────────────────────────────────────── */}
       <div className="grid grid-cols-1 lg:grid-cols-5 gap-5 mb-6">
         {/* 4 stat cards */}
         <div className="lg:col-span-4 grid grid-cols-2 xl:grid-cols-4 gap-5 reveal-stagger">
           <StatCard
-            title="Total Packets"
+            title="Total Flows Analyzed"
             value={stats?.totalTraffic.toLocaleString()}
             icon={<Activity size={18} className="text-[#F5F5F5]" />}
-            sub="~2.4k flows/sec"
           />
           <StatCard
             title="Anomalies (IF)"
@@ -237,7 +242,7 @@ export default function Dashboard() {
             title="Active Threats"
             value={stats?.activeThreats.toLocaleString()}
             icon={<Zap size={18} className="text-[#FF3131]" />}
-            sub="Random Forest / Centroid Stage 2"
+            sub="Alerts with status other than RESOLVED"
             alertLevel={stats && stats.activeThreats > 10 ? 'high' : 'none'}
           />
           <StatCard
@@ -260,12 +265,12 @@ export default function Dashboard() {
         <div className="lg:col-span-2 glass-panel p-6 scanline-container">
           <div className="flex justify-between items-center mb-5">
             <div>
-              <h3 className="text-base font-semibold text-[#F5F5F5]">Anomaly Score Timeline</h3>
+              <h3 className="text-base font-semibold text-[#F5F5F5]">Risk Score Timeline</h3>
               <p className="text-xs text-[#888888] mt-0.5">Recent event risk scores (0–100)</p>
             </div>
             <div className="flex items-center gap-2">
               <span className="w-2 h-2 rounded-full bg-[#FF3131] animate-pulse" />
-              <span className="text-xs text-[#888888]">Live</span>
+              <span className="text-xs text-[#888888]">Auto-refresh</span>
             </div>
           </div>
           <div className="h-[240px]">
@@ -298,13 +303,13 @@ export default function Dashboard() {
             </div>
           </div>
           <div className="mt-3">
-            {RISK_COMPONENTS.map((c) => (
+            {RISK_COMPONENTS.map((c) => c.value !== undefined && (
               <RiskComponentBar key={c.label} label={c.label} value={c.value} color={c.color} />
             ))}
           </div>
           <div className="mt-4 p-3 rounded-xl bg-[#181818] border border-[#262626]">
             <p className="text-[10px] text-[#888888] leading-relaxed">
-              <strong className="text-[#F5F5F5]">Project Risk Score</strong> — custom 5-component weighted metric (not an industry standard). Components: severity (30%), confidence (25%), anomaly (20%), frequency (15%), criticality (10%).
+              <strong className="text-[#F5F5F5]">Project Risk Score</strong> — custom 5-component weighted metric (not an industry standard). See Settings for the configured weights.
             </p>
           </div>
         </div>
@@ -344,11 +349,10 @@ export default function Dashboard() {
             <div className="flex items-center gap-2">
               <Radio size={16} className="text-[#FF3131]" />
               <div>
-                <h3 className="text-base font-semibold text-[#F5F5F5]">Live Threat Feed</h3>
+                <h3 className="text-base font-semibold text-[#F5F5F5]">Recent Threat Feed</h3>
                 <p className="text-xs text-[#888888] mt-0.5">Most recent malicious events</p>
               </div>
             </div>
-            {isDemo && <span className="badge badge-demo">Unavailable</span>}
           </div>
 
           <div className="overflow-x-auto">

@@ -1,3 +1,4 @@
+import { migrateSession } from '../api/session';
 import { createContext, useContext, useState, useEffect, ReactNode } from 'react';
 import client from '../api/client';
 
@@ -25,16 +26,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   // Restore session on mount
   useEffect(() => {
-    const storedToken = localStorage.getItem('ainids_token');
-    const storedUser = localStorage.getItem('ainids_user');
+    migrateSession(localStorage);
+    const storedToken = localStorage.getItem('intrusence_token');
+    const storedUser = localStorage.getItem('intrusence_user');
     if (storedToken && storedUser) {
       try {
         setUser(JSON.parse(storedUser));
         setToken(storedToken);
         client.defaults.headers.common['Authorization'] = `Bearer ${storedToken}`;
       } catch {
-        localStorage.removeItem('ainids_token');
-        localStorage.removeItem('ainids_user');
+        localStorage.removeItem('intrusence_token');
+        localStorage.removeItem('intrusence_user');
       }
     }
     setIsLoading(false);
@@ -45,16 +47,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const { access_token, user: userData } = res.data;
     setToken(access_token);
     setUser(userData);
-    localStorage.setItem('ainids_token', access_token);
-    localStorage.setItem('ainids_user', JSON.stringify(userData));
+    localStorage.setItem('intrusence_token', access_token);
+    localStorage.setItem('intrusence_user', JSON.stringify(userData));
     client.defaults.headers.common['Authorization'] = `Bearer ${access_token}`;
   };
 
   const logout = () => {
     setToken(null);
     setUser(null);
-    localStorage.removeItem('ainids_token');
-    localStorage.removeItem('ainids_user');
+    localStorage.removeItem('intrusence_token');
+    localStorage.removeItem('intrusence_user');
     delete client.defaults.headers.common['Authorization'];
   };
 

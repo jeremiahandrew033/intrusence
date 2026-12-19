@@ -23,15 +23,6 @@ interface Alert {
   updated_at: string;
 }
 
-const DEMO_ALERTS: Alert[] = [
-  { id: 1, event_id: 1, timestamp: '2026-10-04 11:42:00', source_ip: '192.168.1.145', destination_ip: '10.0.0.5', attack_type: 'DDoS', severity: 'CRITICAL', confidence: 0.97, risk_score: 88, status: 'NEW', description: 'High-volume DDoS flood detected from internal source', occurrence_count: 3, updated_by: null, updated_at: '2026-10-04 11:42:00' },
-  { id: 2, event_id: 4, timestamp: '2026-10-04 11:36:58', source_ip: '192.168.1.112', destination_ip: '10.0.0.5', attack_type: 'SSH-Patator', severity: 'HIGH', confidence: 0.85, risk_score: 61, status: 'INVESTIGATING', description: 'Brute-force SSH login attempt', occurrence_count: 1, updated_by: 'analyst', updated_at: '2026-10-04 11:45:00' },
-  { id: 3, event_id: 5, timestamp: '2026-10-04 11:35:30', source_ip: '192.168.1.190', destination_ip: '10.0.0.5', attack_type: 'Bot', severity: 'CRITICAL', confidence: 0.96, risk_score: 84, status: 'NEW', description: null, occurrence_count: 7, updated_by: null, updated_at: '2026-10-04 11:35:30' },
-  { id: 4, event_id: 3, timestamp: '2026-10-04 11:57:22', source_ip: '192.168.1.178', destination_ip: '10.0.0.5', attack_type: 'Web Attack-SQL Injection', severity: 'HIGH', confidence: 0.93, risk_score: 67, status: 'INVESTIGATING', description: 'SQL injection payload in HTTP request body', occurrence_count: 2, updated_by: 'analyst', updated_at: '2026-10-04 12:00:00' },
-  { id: 5, event_id: 9, timestamp: '2026-10-04 11:54:52', source_ip: '192.168.1.43', destination_ip: '10.0.0.5', attack_type: 'DoS Hulk', severity: 'HIGH', confidence: 0.94, risk_score: 79, status: 'RESOLVED', description: 'Hulk DoS attack mitigated by firewall rule', occurrence_count: 1, updated_by: 'admin', updated_at: '2026-10-04 12:05:00' },
-  { id: 6, event_id: 7, timestamp: '2026-10-04 11:55:43', source_ip: '192.168.1.35', destination_ip: '10.0.0.5', attack_type: 'Web Attack-XSS', severity: 'MEDIUM', confidence: 0.91, risk_score: 55, status: 'FALSE_POSITIVE', description: 'Confirmed false positive — WAF test payload', occurrence_count: 1, updated_by: 'analyst', updated_at: '2026-10-04 12:02:00' },
-];
-
 const STATUSES = ['All', 'NEW', 'INVESTIGATING', 'RESOLVED', 'FALSE_POSITIVE'];
 const SEVERITIES = ['All', 'CRITICAL', 'HIGH', 'MEDIUM', 'LOW'];
 

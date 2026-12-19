@@ -10,8 +10,8 @@ client.interceptors.response.use(
   (res) => res,
   (err) => {
     if (err.response?.status === 401) {
-      localStorage.removeItem('ainids_token');
-      localStorage.removeItem('ainids_user');
+      localStorage.removeItem('intrusence_token');
+      localStorage.removeItem('intrusence_user');
       delete client.defaults.headers.common['Authorization'];
       // Only redirect if not already on login
       if (!window.location.pathname.includes('/login')) {

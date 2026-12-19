@@ -1,5 +1,5 @@
 """
-AI-NIDS Backend — FastAPI Application Entry Point.
+Intrusence Backend — FastAPI Application Entry Point.
 
 Starts the API server with CORS, auth, health check, and database initialisation.
 """
@@ -9,7 +9,7 @@ import logging
 from pathlib import Path
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Depends
 from fastapi.middleware.cors import CORSMiddleware
 from dotenv import load_dotenv
 
@@ -22,7 +22,9 @@ if str(BASE_DIR) not in sys.path:
 load_dotenv(dotenv_path=BASE_DIR / ".env")
 
 from backend.config.settings import get_settings
-from backend.db.session import init_db
+from backend.db.session import init_db, get_db
+from backend.utils.security import get_current_user
+from backend.services.risk_engine import DEFAULT_WEIGHTS
 from backend.utils.security import configure_jwt
 from backend.api.routers.auth import router as auth_router
 from backend.api.routers.dashboard import router as dashboard_router
@@ -36,7 +38,7 @@ logging.basicConfig(
     level=logging.INFO,
     format="%(asctime)s | %(levelname)-8s | %(name)s | %(message)s",
 )
-logger = logging.getLogger("ainids")
+logger = logging.getLogger("intrusence")
 
 
 @asynccontextmanager
@@ -111,5 +113,20 @@ def health_check():
     return {
         "status": "healthy",
         "service": "Intrusence",
-        "version": "0.1.0",
+        "version": app.version,
+    }
+
+
+@app.get("/api/system/info", tags=["System"], dependencies=[Depends(get_current_user)])
+def system_info(db=Depends(get_db)):
+    from backend.services import inference_engine
+
+    bind = db.get_bind()
+    database = bind.url.database
+    return {
+        "db_dialect": bind.dialect.name,
+        "db_filename": Path(database).name if database and bind.dialect.name == "sqlite" else None,
+        "models_loaded": inference_engine.models_loaded(),
+        "version": app.version,
+        "risk_weights": DEFAULT_WEIGHTS,
     }

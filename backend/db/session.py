@@ -4,7 +4,7 @@ SQLAlchemy database session management.
 Uses SQLite by default; swap to PostgreSQL by changing DATABASE_URL in .env.
 """
 
-from sqlalchemy import create_engine, event
+from sqlalchemy import create_engine, event, inspect
 from sqlalchemy.orm import sessionmaker, declarative_base, Session
 from typing import Generator
 
@@ -48,6 +48,11 @@ def init_db(database_url: str) -> None:
     # Import models so Base.metadata knows about them, then create tables
     from backend.db import models as _  # noqa: F401
     Base.metadata.create_all(bind=engine)
+    # create_all skips existing tables. Preserve unknown historical flags as NULL.
+    with engine.begin() as conn:
+        columns = inspect(conn).get_columns("traffic_events")
+        if not any(c["name"] == "is_anomaly" for c in columns):
+            conn.exec_driver_sql("ALTER TABLE traffic_events ADD COLUMN is_anomaly BOOLEAN")
 
 
 def get_db() -> Generator[Session, None, None]:

@@ -1,6 +1,15 @@
 """
-Risk Scoring Engine for AI-NIDS.
+Risk Scoring Engine for Intrusence.
 """
+
+DEFAULT_WEIGHTS = {
+    "attack_severity": 0.30,
+    "model_confidence": 0.25,
+    "anomaly_score": 0.20,
+    "attack_frequency": 0.15,
+    "asset_criticality": 0.10
+}
+
 
 def normalize(value: float, min_val: float, max_val: float) -> float:
     if max_val == min_val:
@@ -20,13 +29,7 @@ def calculate_risk_score(
     Calculates network risk score based on components normalized to 0-100.
     """
     if weights is None:
-        weights = {
-            "attack_severity": 0.30,
-            "model_confidence": 0.25,
-            "anomaly_score": 0.20,
-            "attack_frequency": 0.15,
-            "asset_criticality": 0.10
-        }
+        weights = DEFAULT_WEIGHTS
     
     # Normalizations (adjust min/max bounds based on actual ML output ranges)
     norm_severity = normalize(attack_severity, 0, 10)

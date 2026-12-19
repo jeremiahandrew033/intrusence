@@ -17,7 +17,7 @@ from backend.services.ml_pipeline import FEATURE_COLS, LABEL_COL, load_dataset
 from datetime import datetime, timezone
 from typing import Optional
 
-logger = logging.getLogger("ainids.simulation")
+logger = logging.getLogger("intrusence.simulation")
 
 # ── Simulation state ─────────────────────────────────────────────────────────
 _task: Optional[asyncio.Task] = None

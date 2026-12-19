@@ -19,7 +19,7 @@ def get_dashboard_stats(db: Session = Depends(get_db)):
     # or the recent session. For now, all data.
     
     total_traffic = db.query(TrafficEvent).count()
-    anomalies = db.query(TrafficEvent).filter(TrafficEvent.prediction == "MALICIOUS").count()
+    anomalies = db.query(TrafficEvent).filter(TrafficEvent.is_anomaly.is_(True)).count()
     
     # Calculate average risk score of recent malicious events (or all if few)
     recent_events = db.query(TrafficEvent).filter(TrafficEvent.risk_score > 0).order_by(TrafficEvent.timestamp.desc()).limit(100).all()
@@ -51,6 +51,7 @@ def get_dashboard_stats(db: Session = Depends(get_db)):
 
     return {
         "riskComponents": component_averages,
+        "dataSources": sorted(source for source, in db.query(TrafficEvent.data_source).distinct()),
         "totalTraffic": total_traffic,
         "anomaliesDetected": anomalies,
         "currentRiskScore": avg_risk,

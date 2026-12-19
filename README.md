@@ -45,6 +45,8 @@ Use Python 3.12 and Node.js 22.12 or newer.
 
 Open http://127.0.0.1:5173 and sign in using the account created above. Both local frontend origins are allowed by the default backend configuration. API documentation is available at http://127.0.0.1:8000/docs.
 
+The default SQLite filename stays ainids.db so existing users keep their accounts and events. Startup adds a nullable anomaly flag. Historical flows without a recorded flag are excluded from the Isolation Forest count.
+
 ## Verification
 
 Run `python -m pytest` from the root and `npm run build` from `frontend`.

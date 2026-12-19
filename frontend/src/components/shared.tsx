@@ -28,13 +28,13 @@ export function SeverityBadge({ severity }: { severity: string }) {
 
 // ── Data Source Badge ───────────────────────────────────────────────────────
 export function DataSourceBadge({ source }: { source: string }) {
-  const lower = (source || 'demo').toLowerCase();
+  const lower = (source || '').toLowerCase();
   const map: Record<string, { cls: string; label: string }> = {
     live:    { cls: 'badge badge-live',    label: '⬤ LIVE'    },
     demo:    { cls: 'badge badge-demo',    label: '◈ DEMO'    },
     dataset: { cls: 'badge badge-dataset', label: '⊞ DATASET' },
   };
-  const cfg = map[lower] || map['demo'];
+  const cfg = map[lower] || { cls: 'badge', label: 'Unknown' };
   return <span className={cfg.cls}>{cfg.label}</span>;
 }
 

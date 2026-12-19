@@ -30,7 +30,7 @@ def main() -> None:
     db_session.init_db(settings.DATABASE_URL)
 
     print("=" * 50)
-    print("  AI-NIDS — Create Admin User")
+    print("  Intrusence — Create Admin User")
     print("=" * 50)
 
     username = input("Username (min 3 chars): ").strip()

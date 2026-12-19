@@ -8,7 +8,7 @@ import numpy as np
 
 from backend.services.ml_pipeline import FEATURE_COLS
 
-logger = logging.getLogger("ainids.ml.stage2")
+logger = logging.getLogger("intrusence.ml.stage2")
 MODELS_DIR = Path(__file__).resolve().parent.parent.parent / "models"
 MODEL_PATH = MODELS_DIR / "stage2_random_forest.joblib"
 ENCODER_PATH = MODELS_DIR / "label_encoder.joblib"

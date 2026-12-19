@@ -1,3 +1,4 @@
+import { trafficMessage } from '../api/traffic';
 import { useState, useEffect } from 'react';
 import {
   AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer,
@@ -8,47 +9,10 @@ import { BarChart3, RefreshCw, TrendingUp, PieChart as PieIcon, Radar as RadarIc
 import client from '../api/client';
 import { getThreatColor, CHART_TOOLTIP_STYLE, Spinner, PageHeader } from '../components/shared';
 
-// Demo analytics data
-const DEMO_THREAT_PIE = [
-  { name: 'DDoS', value: 87 },
-  { name: 'DoS Hulk', value: 52 },
-  { name: 'PortScan', value: 43 },
-  { name: 'Bot', value: 29 },
-  { name: 'Web Attack-SQL Injection', value: 18 },
-  { name: 'SSH-Patator', value: 14 },
-  { name: 'FTP-Patator', value: 11 },
-  { name: 'Web Attack-XSS', value: 9 },
-  { name: 'Infiltration', value: 6 },
-  { name: 'Web Attack-Brute Force', value: 5 },
-];
-
-const DEMO_HOURLY = Array.from({ length: 24 }, (_, i) => ({
-  hour: `${String(i).padStart(2, '0')}:00`,
-  benign: Math.floor(Math.random() * 3000 + 500),
-  malicious: Math.floor(Math.random() * 200 + 10),
-  risk: Math.floor(Math.random() * 80 + 5),
-}));
-
-const DEMO_SEVERITY_TREND = [
-  { time: '08:00', critical: 2, high: 5, medium: 12, low: 45 },
-  { time: '09:00', critical: 4, high: 8, medium: 18, low: 52 },
-  { time: '10:00', critical: 1, high: 12, medium: 25, low: 60 },
-  { time: '11:00', critical: 7, high: 15, medium: 22, low: 48 },
-  { time: '12:00', critical: 3, high: 9, medium: 16, low: 55 },
-  { time: '13:00', critical: 5, high: 11, medium: 20, low: 62 },
-  { time: '14:00', critical: 2, high: 7, medium: 14, low: 58 },
-  { time: '15:00', critical: 8, high: 18, medium: 28, low: 70 },
-];
-
-const DEMO_RADAR = [
-  { subject: 'DDoS', A: 85 },
-  { subject: 'DoS', A: 65 },
-  { subject: 'PortScan', A: 40 },
-  { subject: 'Bot', A: 55 },
-  { subject: 'Web Attack', A: 35 },
-  { subject: 'Brute Force', A: 48 },
-  { subject: 'Infiltration', A: 20 },
-];
+interface ThreatCount { name: string; value: number }
+interface HourBucket { hour: string; benign: number; malicious: number; risk: number }
+interface SeverityBucket { time: string; critical: number; high: number; medium: number; low: number }
+interface RadarPoint { subject: string; A: number }
 
 const CUSTOM_PIE_LABEL = ({ cx, cy, midAngle, innerRadius, outerRadius, percent }: any) => {
   if (percent < 0.05) return null;
@@ -64,34 +28,37 @@ const CUSTOM_PIE_LABEL = ({ cx, cy, midAngle, innerRadius, outerRadius, percent 
 };
 
 export default function AnalyticsPage() {
-  const [threatDist, setThreatDist] = useState<typeof DEMO_THREAT_PIE>([]);
-  const [hourly, setHourly] = useState<typeof DEMO_HOURLY>([]);
-  const [severityTrend, setSeverityTrend] = useState<typeof DEMO_SEVERITY_TREND>([]);
-  const [radarData, setRadarData] = useState<typeof DEMO_RADAR>([]);
-  const [loading, setLoading] = useState(false);
-  const [isDemo, setIsDemo] = useState(false);
+  const [threatDist, setThreatDist] = useState<ThreatCount[]>([]);
+  const [hourly, setHourly] = useState<HourBucket[]>([]);
+  const [severityTrend, setSeverityTrend] = useState<SeverityBucket[]>([]);
+  const [radarData, setRadarData] = useState<RadarPoint[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [total, setTotal] = useState<number | null>(null);
+  const [failed, setFailed] = useState(false);
 
   const fetchData = async () => {
     setLoading(true);
     try {
-      const [td, hr, sv, rd] = await Promise.all([
+      const [td, hr, sv, rd, summary] = await Promise.all([
         client.get('/analytics/threat-distribution'),
         client.get('/analytics/hourly'),
         client.get('/analytics/severity-trend'),
         client.get('/analytics/radar'),
+        client.get('/analytics/summary'),
       ]);
 
+      setTotal(summary.data.total_events);
       setThreatDist(td.data);
       setHourly(hr.data);
       setSeverityTrend(sv.data);
       setRadarData(rd.data);
-      setIsDemo(false);
+      setFailed(false);
     } catch {
       setThreatDist([]);
       setHourly([]);
       setSeverityTrend([]);
       setRadarData([]);
-      setIsDemo(true);
+      setFailed(true);
     } finally {
       setLoading(false);
     }
@@ -99,17 +66,21 @@ export default function AnalyticsPage() {
 
   useEffect(() => { fetchData(); }, []);
 
+  const message = trafficMessage(failed, total);
   const totalThreats = threatDist.reduce((s, d) => s + d.value, 0);
 
   return (
     <div className="p-8 pb-20 max-w-screen-2xl mx-auto page-enter">
       <PageHeader title="Analytics" subtitle="Threat intelligence · statistical breakdown · trend analysis">
-        {isDemo && <span className="badge badge-demo">Backend unavailable</span>}
+
         <button onClick={fetchData} disabled={loading} className="btn btn-ghost btn-sm">
           {loading ? <Spinner size={13} /> : <RefreshCw size={13} />}
           Refresh
         </button>
       </PageHeader>
+      {loading ? <Spinner size={24} /> : message ?
+        <p className="glass-panel p-8" role={failed ? 'alert' : 'status'}>{message}</p> : <>
+
 
       {/* ── Row 1: Pie + Radar ────────────────────────────────────────── */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-5 mb-5 reveal-stagger">
@@ -235,6 +206,7 @@ export default function AnalyticsPage() {
           <span className="ml-auto text-xs text-[#888888]">Project Risk Score bands</span>
         </div>
       </div>
+      </>}
     </div>
   );
 }

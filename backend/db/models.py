@@ -1,5 +1,5 @@
 """
-SQLAlchemy ORM models for AI-NIDS.
+SQLAlchemy ORM models for Intrusence.
 
 Tables: users, traffic_events, alerts, alert_audit_log,
         models, datasets, monitoring_sessions, reports.
@@ -42,6 +42,7 @@ class TrafficEvent(Base):
     protocol = Column(String(10), nullable=True)
     packet_count = Column(Integer, nullable=True)
     byte_count = Column(Integer, nullable=True)
+    is_anomaly = Column(Boolean, nullable=True)
     prediction = Column(String(20), nullable=False)        # BENIGN or MALICIOUS
     attack_type = Column(String(60), nullable=True)         # e.g. PORT_SCAN
     confidence = Column(Float, nullable=True)
