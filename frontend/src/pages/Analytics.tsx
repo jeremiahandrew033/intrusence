@@ -102,7 +102,7 @@ export default function AnalyticsPage() {
   const totalThreats = threatDist.reduce((s, d) => s + d.value, 0);
 
   return (
-    <div className="p-8 pb-20 max-w-screen-2xl mx-auto fade-in">
+    <div className="p-8 pb-20 max-w-screen-2xl mx-auto page-enter">
       <PageHeader title="Analytics" subtitle="Threat intelligence · statistical breakdown · trend analysis">
         {isDemo && <span className="badge badge-demo">Backend unavailable</span>}
         <button onClick={fetchData} disabled={loading} className="btn btn-ghost btn-sm">
@@ -112,7 +112,7 @@ export default function AnalyticsPage() {
       </PageHeader>
 
       {/* ── Row 1: Pie + Radar ────────────────────────────────────────── */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-5 mb-5">
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-5 mb-5 reveal-stagger">
         {/* Pie chart */}
         <div className="glass-panel p-6">
           <div className="flex items-center gap-2 mb-5">

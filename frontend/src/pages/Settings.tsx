@@ -56,7 +56,7 @@ export default function SettingsPage() {
   useEffect(() => { checkHealth(); }, []);
 
   return (
-    <div className="p-8 pb-20 max-w-4xl mx-auto fade-in">
+    <div className="p-8 pb-20 max-w-4xl mx-auto page-enter">
       <PageHeader title="Settings" subtitle="System configuration · model info · dataset reference" />
 
       {/* System Status */}

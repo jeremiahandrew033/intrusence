@@ -95,7 +95,7 @@ export default function EventsPage() {
   };
 
   return (
-    <div className="p-8 pb-20 max-w-screen-2xl mx-auto fade-in">
+    <div className="p-8 pb-20 max-w-screen-2xl mx-auto page-enter">
       <PageHeader title="Security Events" subtitle="All traffic events · Stage 1 + Stage 2 AI pipeline results">
         {isDemo && <span className="badge badge-demo">Backend unavailable</span>}
         <button onClick={fetchEvents} className="btn btn-ghost btn-sm">

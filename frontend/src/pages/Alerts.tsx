@@ -78,7 +78,7 @@ export default function AlertsPage() {
   const criticalCount = alerts.filter(a => a.severity === 'CRITICAL').length;
 
   return (
-    <div className="p-8 pb-20 max-w-screen-2xl mx-auto fade-in">
+    <div className="p-8 pb-20 max-w-screen-2xl mx-auto page-enter">
       <PageHeader title="Alerts" subtitle="Security alert management · triage and workflow">
         {isDemo && <span className="badge badge-demo">Backend unavailable</span>}
         <button onClick={fetchAlerts} className="btn btn-ghost btn-sm">
@@ -120,14 +120,14 @@ export default function AlertsPage() {
       </div>
 
       {/* Alert cards */}
-      <div className="space-y-3">
+      <div className="space-y-3 reveal-stagger">
         {alerts.length === 0 && (
           <div className="glass-panel p-10 text-center text-[#888888] text-sm">
             No alerts match the selected filters.
           </div>
         )}
         {alerts.map((alert) => (
-          <div key={alert.id} className="glass-panel overflow-hidden transition-all duration-200"
+          <div key={alert.id} className="glass-panel overflow-hidden alert-card"
             style={{
               borderColor: alert.severity === 'CRITICAL' ? 'rgba(255,49,49,0.4)' :
                 alert.severity === 'HIGH' ? 'rgba(255,107,0,0.3)' : '#262626'

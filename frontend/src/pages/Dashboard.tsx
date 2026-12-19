@@ -199,7 +199,7 @@ export default function Dashboard() {
   const score = stats?.currentRiskScore ?? 0;
 
   return (
-    <div className="p-8 pb-20 max-w-screen-2xl mx-auto fade-in">
+    <div className="p-8 pb-20 max-w-screen-2xl mx-auto page-enter">
       {/* Header */}
       <PageHeader title="Real-Time Intelligence" subtitle="AI-powered network monitoring · CIC-IDS2017 Dataset">
         <div className="flex items-center gap-2">
@@ -220,7 +220,7 @@ export default function Dashboard() {
       {/* ── Row 1: Stats + Gauge ────────────────────────────────────── */}
       <div className="grid grid-cols-1 lg:grid-cols-5 gap-5 mb-6">
         {/* 4 stat cards */}
-        <div className="lg:col-span-4 grid grid-cols-2 xl:grid-cols-4 gap-5">
+        <div className="lg:col-span-4 grid grid-cols-2 xl:grid-cols-4 gap-5 reveal-stagger">
           <StatCard
             title="Total Packets"
             value={stats?.totalTraffic.toLocaleString()}
@@ -256,7 +256,7 @@ export default function Dashboard() {
       </div>
 
       {/* ── Row 2: Area Chart + Risk Components ────────────────────── */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-5 mb-6">
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-5 mb-6 reveal-stagger">
         <div className="lg:col-span-2 glass-panel p-6 scanline-container">
           <div className="flex justify-between items-center mb-5">
             <div>
