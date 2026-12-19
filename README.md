@@ -43,7 +43,7 @@ Use Python 3.12 and Node.js 22.12 or newer.
    npm run dev
    ```
 
-Open http://localhost:5173 and sign in using the account created above. API documentation is available at http://localhost:8000/docs.
+Open http://127.0.0.1:5173 and sign in using the account created above. Both local frontend origins are allowed by the default backend configuration. API documentation is available at http://127.0.0.1:8000/docs.
 
 ## Verification
 
