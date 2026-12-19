@@ -237,7 +237,7 @@ export default function Dashboard() {
             title="Active Threats"
             value={stats?.activeThreats.toLocaleString()}
             icon={<Zap size={18} className="text-[#FF3131]" />}
-            sub="Nearest Centroid Stage 2"
+            sub="Random Forest / Centroid Stage 2"
             alertLevel={stats && stats.activeThreats > 10 ? 'high' : 'none'}
           />
           <StatCard
@@ -318,7 +318,7 @@ export default function Dashboard() {
             <Cpu size={16} className="text-[#FF6B00]" />
             <div>
               <h3 className="text-base font-semibold text-[#F5F5F5]">Threat Classification</h3>
-              <p className="text-xs text-[#888888] mt-0.5">Nearest Centroid · Stage 2</p>
+              <p className="text-xs text-[#888888] mt-0.5">Random Forest / Centroid · Stage 2</p>
             </div>
           </div>
           <div className="h-[260px]">

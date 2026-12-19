@@ -102,11 +102,8 @@ def predict_from_features(
         predicted_label = "BENIGN"
         confidence = 0.5
 
-    # Stage 2 only assigns attack classes to flows flagged by Stage 1.
-    if not is_anom:
-        predicted_label = "BENIGN"
-        # Stage 2 confidence is not meaningful for a Stage 1 inlier.
-        confidence = 0.0
+    # Classify every flow. The unsupervised anomaly flag remains an independent
+    # risk signal because a benign-only detector can miss known attack classes.
     is_malicious = predicted_label != "BENIGN"
     attack_severity = ATTACK_SEVERITY_MAP.get(predicted_label, 0)
 

@@ -81,7 +81,7 @@ export default function SettingsPage() {
             },
             { label: 'Database', value: 'SQLite', icon: <Database size={16} className="text-[#FF6B00]" />, sub: 'ainids.db' },
             { label: 'Stage 1 Model', value: modelsLoaded === null ? 'Unknown' : modelsLoaded ? 'Loaded' : 'Unavailable', icon: <Cpu size={16} className="text-[#E50914]" />, sub: 'Isolation Forest' },
-            { label: 'Stage 2 Model', value: modelsLoaded === null ? 'Unknown' : modelsLoaded ? 'Loaded' : 'Unavailable', icon: <Cpu size={16} className="text-[#FF3131]" />, sub: 'Nearest Centroid' },
+            { label: 'Stage 2 Model', value: modelsLoaded === null ? 'Unknown' : modelsLoaded ? 'Loaded' : 'Unavailable', icon: <Cpu size={16} className="text-[#FF3131]" />, sub: 'Random Forest / Centroid' },
           ].map(({ label, value, icon, sub }) => (
             <div key={label} className="rounded-xl p-4 bg-[#181818] border border-[#262626]">
               <div className="flex items-center gap-2 mb-2">{icon}<span className="text-xs text-[#888888]">{label}</span></div>

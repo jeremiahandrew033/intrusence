@@ -1,121 +1,118 @@
-"""
-Stage 2 — Attack Classifier (Pure Numpy implementation due to system restrictions).
-
-Uses a NumPy nearest centroid classifier. The module filename is retained
-for compatibility with existing deployments.
-"""
+"""Stage 2 attack classification. Supports Random Forest and a NumPy fallback."""
 
 import logging
-import numpy as np
 from pathlib import Path
+
 import joblib
+import numpy as np
+
+from backend.services.ml_pipeline import FEATURE_COLS
 
 logger = logging.getLogger("ainids.ml.stage2")
-
 MODELS_DIR = Path(__file__).resolve().parent.parent.parent / "models"
 MODEL_PATH = MODELS_DIR / "stage2_random_forest.joblib"
 ENCODER_PATH = MODELS_DIR / "label_encoder.joblib"
 
 
 class NumpyLabelEncoder:
-    """Pure numpy alternative to sklearn.preprocessing.LabelEncoder."""
-    def fit_transform(self, y: np.ndarray) -> np.ndarray:
-        self.classes_, y_enc = np.unique(y, return_inverse=True)
-        return y_enc
+    """Encode labels in a stable, sorted order."""
+    def fit_transform(self, y):
+        self.classes_, encoded = np.unique(y, return_inverse=True)
+        return encoded
 
-    def inverse_transform(self, y_enc: np.ndarray) -> np.ndarray:
-        return self.classes_[y_enc]
+    def inverse_transform(self, encoded):
+        return self.classes_[encoded]
 
 
 class NumpyCentroidClassifier:
-    """Pure NumPy nearest centroid classifier."""
-    def fit(self, X: np.ndarray, y: np.ndarray):
+    """Fallback for environments unable to load scikit-learn."""
+    def fit(self, X, y):
         self.classes_ = np.unique(y)
-        self.centroids_ = np.zeros((len(self.classes_), X.shape[1]))
-        for i, c in enumerate(self.classes_):
-            self.centroids_[i] = X[y == c].mean(axis=0)
+        self.centroids_ = np.array([X[y == c].mean(axis=0) for c in self.classes_])
         return self
 
-    def predict(self, X: np.ndarray) -> np.ndarray:
-        dists = np.linalg.norm(X[:, np.newaxis] - self.centroids_, axis=2)
-        return self.classes_[np.argmin(dists, axis=1)]
+    def predict_proba(self, X):
+        distances = np.linalg.norm(X[:, np.newaxis] - self.centroids_, axis=2)
+        inverse = 1.0 / np.maximum(distances, 1e-10)
+        return inverse / inverse.sum(axis=1, keepdims=True)
 
-    def predict_proba(self, X: np.ndarray) -> np.ndarray:
-        dists = np.linalg.norm(X[:, np.newaxis] - self.centroids_, axis=2)
-        dists = np.where(dists == 0, 1e-10, dists)
-        inv_dists = 1.0 / dists
-        return inv_dists / inv_dists.sum(axis=1, keepdims=True)
+    def predict(self, X):
+        return self.classes_[np.argmax(self.predict_proba(X), axis=1)]
 
 
-def train(X_train: np.ndarray, y_multiclass: np.ndarray, X_eval=None, y_eval=None) -> dict:
-    """
-    Train pure numpy classifier.
-    """
+def train(X_train, y_multiclass, X_eval=None, y_eval=None, classifier="random-forest"):
+    """Train and persist a classifier, evaluating on the supplied holdout."""
+    if len(X_train) == 0 or len(X_train) != len(y_multiclass):
+        raise ValueError("Training data must be nonempty and aligned")
+    if (X_eval is None) != (y_eval is None):
+        raise ValueError("Provide both evaluation features and labels")
     MODELS_DIR.mkdir(parents=True, exist_ok=True)
+    encoder = NumpyLabelEncoder()
+    encoded = encoder.fit_transform(y_multiclass)
+    if classifier == "random-forest":
+        from sklearn.ensemble import RandomForestClassifier
+        model = RandomForestClassifier(
+            n_estimators=200, class_weight="balanced_subsample",
+            random_state=42, n_jobs=2,
+        )
+        algorithm = "RandomForest"
+    elif classifier == "centroid":
+        model = NumpyCentroidClassifier()
+        algorithm = "NearestCentroid"
+    else:
+        raise ValueError(f"Unknown classifier: {classifier}")
 
-    le = NumpyLabelEncoder()
-    y_enc = le.fit_transform(y_multiclass)
-    joblib.dump(le, ENCODER_PATH)
-
-    logger.info(f"Stage 2: training pure numpy classifier on {len(X_train)} samples, {len(le.classes_)} classes...")
-
-    model = NumpyCentroidClassifier()
-    model.fit(X_train, y_enc)
-
+    model.fit(X_train, encoded)
     X_eval = X_train if X_eval is None else X_eval
     y_eval = y_multiclass if y_eval is None else y_eval
-    lookup = {label: i for i, label in enumerate(le.classes_)}
-    y_true = np.array([lookup[label] for label in y_eval])
-    y_pred = model.predict(X_eval)
-    acc = np.mean(y_pred == y_true)
-    
-    # Calculate simple macro F1
+    lookup = {label: i for i, label in enumerate(encoder.classes_)}
+    try:
+        truth = np.array([lookup[label] for label in y_eval])
+    except KeyError as exc:
+        raise ValueError(f"Unknown evaluation class: {exc.args[0]}") from exc
+    if not len(truth) or len(X_eval) != len(truth):
+        raise ValueError("Evaluation data must be nonempty and aligned")
+    predicted = model.predict(X_eval)
     f1s = []
-    for c in le.classes_:
-        c_idx = np.where(le.classes_ == c)[0][0]
-        tp = np.sum((y_pred == c_idx) & (y_true == c_idx))
-        fp = np.sum((y_pred == c_idx) & (y_true != c_idx))
-        fn = np.sum((y_pred != c_idx) & (y_true == c_idx))
-        prec = tp / (tp + fp) if (tp + fp) > 0 else 0
-        rec = tp / (tp + fn) if (tp + fn) > 0 else 0
-        f1s.append(2 * prec * rec / (prec + rec) if (prec + rec) > 0 else 0)
-    
-    macro_f1 = np.mean(f1s)
-
+    for i in range(len(encoder.classes_)):
+        tp = np.sum((predicted == i) & (truth == i))
+        fp = np.sum((predicted == i) & (truth != i))
+        fn = np.sum((predicted != i) & (truth == i))
+        f1s.append(float(2 * tp / (2 * tp + fp + fn)) if 2 * tp + fp + fn else 0.0)
+    importances = getattr(model, "feature_importances_", None)
+    top = []
+    if importances is not None and len(importances) == len(FEATURE_COLS):
+        top = [{"feature": FEATURE_COLS[i], "importance": round(float(importances[i]), 5)}
+               for i in np.argsort(importances)[::-1][:10]]
     metrics = {
-        "accuracy": round(float(acc), 4),
-        "macro_f1": round(float(macro_f1), 4),
-        "weighted_f1": round(float(np.average(f1s, weights=[np.sum(y_true == i) for i in range(len(le.classes_))])), 4),
-        "n_classes": len(le.classes_),
-        "classes": list(le.classes_),
-        "n_estimators": 1,
-        "training_samples": len(X_train),
-        "validation_samples": len(X_eval),
-        "per_class_f1": {c: round(float(f), 4) for c, f in zip(le.classes_, f1s)},
-        "feature_importances_top10": [],
+        "algorithm": algorithm,
+        "accuracy": round(float(np.mean(predicted == truth)), 4),
+        "macro_f1": round(float(np.mean(f1s)), 4),
+        "weighted_f1": round(float(np.average(f1s, weights=np.bincount(truth, minlength=len(f1s)))), 4),
+        "n_classes": len(encoder.classes_), "classes": list(encoder.classes_),
+        "training_samples": len(X_train), "validation_samples": len(X_eval),
+        "evaluation_split": "holdout" if X_eval is not X_train else "training",
+        "per_class_f1": {str(c): round(f, 4) for c, f in zip(encoder.classes_, f1s)},
+        "feature_importances_top10": top,
     }
-
+    joblib.dump(encoder, ENCODER_PATH)
     joblib.dump(model, MODEL_PATH)
-    logger.info(f"Stage 2 saved → {MODEL_PATH} | Acc={acc:.4f} | MacroF1={macro_f1:.4f}")
+    logger.info("Stage 2 %s saved, accuracy=%s macro F1=%s",
+                algorithm, metrics["accuracy"], metrics["macro_f1"])
     return metrics
 
 
-def load_model() -> tuple:
+def load_model():
     if MODEL_PATH.exists() and ENCODER_PATH.exists():
-        model = joblib.load(MODEL_PATH)
-        le = joblib.load(ENCODER_PATH)
-        return model, le
+        return joblib.load(MODEL_PATH), joblib.load(ENCODER_PATH)
     logger.warning("Stage 2 model not found. Run train_models.py first.")
     return None, None
 
 
-def predict(
-    model: NumpyCentroidClassifier,
-    le: NumpyLabelEncoder,
-    X: np.ndarray
-) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-    probas = model.predict_proba(X)
-    pred_idx = np.argmax(probas, axis=1)
-    confidence = probas[np.arange(len(X)), pred_idx]
-    labels = le.inverse_transform(pred_idx)
-    return labels, confidence, probas
+def predict(model, encoder, X):
+    probabilities = model.predict_proba(X)
+    # Columns correspond to model.classes_, which contains encoded label IDs.
+    columns = np.argmax(probabilities, axis=1)
+    encoded = model.classes_[columns]
+    confidence = probabilities[np.arange(len(X)), columns]
+    return encoder.inverse_transform(encoded), confidence, probabilities

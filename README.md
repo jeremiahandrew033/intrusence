@@ -5,7 +5,7 @@ A defensive network monitoring and intrusion detection project with a React SOC 
 ## Components
 
 - Stage 1 uses an isolation forest trained on benign flows.
-- Stage 2 uses nearest centroids to classify flows flagged by Stage 1.
+- Stage 2 uses a Random Forest to classify every flow. Stage 1 contributes an independent anomaly signal to risk scoring. Use `--classifier centroid` for the NumPy fallback if scikit-learn cannot load.
 - The project risk score combines severity (30%), confidence (25%), anomaly (20%), frequency (15%) and asset criticality (10%). This is a project-specific score.
 - Events carry a `demo`, `dataset` or `live` source label. The built-in simulator produces synthetic flows.
 
@@ -33,7 +33,7 @@ Use Python 3.12 and Node.js 22.12 or newer.
    python -m uvicorn backend.main:app --reload --port 8000
    ```
 
-   Training generates the synthetic dataset if the default file is absent. To use your own labelled CSV, pass `--csv path/to/file.csv`. Metrics use a stratified holdout. Synthetic metrics do not establish real-world detection performance.
+   Training generates the synthetic dataset if the default file is absent. To use your own labelled CSV, pass `--csv path/to/file.csv`. Metrics use a stratified holdout and are written to `models/metrics.json`, including per-class F1 and the pipeline confusion matrix. Synthetic metrics do not establish real-world detection performance.
 
 4. In a second terminal, start the frontend.
 
