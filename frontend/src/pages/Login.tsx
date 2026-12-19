@@ -40,7 +40,7 @@ export default function LoginPage() {
 
       {/* Floating particles */}
       {[...Array(6)].map((_, i) => (
-        <div key={i} className="absolute rounded-full opacity-10 animate-pulse"
+        <div key={i} className="absolute rounded-full opacity-10 ambient-orb"
           style={{
             width: `${[80, 120, 60, 100, 40, 90][i]}px`,
             height: `${[80, 120, 60, 100, 40, 90][i]}px`,
@@ -48,7 +48,7 @@ export default function LoginPage() {
             top: `${[10, 70, 20, 60, 80, 40][i]}%`,
             left: `${[5, 85, 60, 15, 70, 40][i]}%`,
             animationDelay: `${i * 0.7}s`,
-            animationDuration: `${3 + i}s`,
+            animationDuration: `${12 + i * 1.5}s`,
           }} />
       ))}
 
@@ -67,7 +67,7 @@ export default function LoginPage() {
         </div>
 
         {/* Login Card */}
-        <div className="glass-panel p-8">
+        <div className="glass-panel p-8 login-panel-enter">
           <div className="flex items-center gap-2 mb-6">
             <Lock size={16} className="text-[#FF3131]" />
             <h2 className="text-sm font-semibold text-[#888888] uppercase tracking-widest">SOC Authentication</h2>
@@ -143,11 +143,7 @@ export default function LoginPage() {
 
           <div className="mt-6 pt-5 border-t border-[#262626] text-center text-xs text-[#888888]">
             <p className="text-[#888888] mb-2">Secured with JWT · Rate-limited (5 attempts / 60s)</p>
-            <div className="inline-block p-2.5 rounded-lg bg-[#181818] border border-[#262626] font-mono text-[11px] text-[#F5F5F5]">
-              <span className="text-[#888888] font-sans block mb-1">Demo Credentials:</span>
-              <div><span className="text-[#FF3131]">admin</span> / <span className="text-[#FF3131]">AdminPassword123!</span> (Admin)</div>
-              <div><span className="text-[#FF6B00]">analyst</span> / <span className="text-[#FF6B00]">AnalystPassword123!</span> (Analyst)</div>
-            </div>
+            <p>Use your provisioned SOC account to sign in.</p>
           </div>
         </div>
 

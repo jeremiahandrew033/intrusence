@@ -2,16 +2,18 @@
 Events and Alerts routers — paginated queries with filters.
 """
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, Query, HTTPException
+from pydantic import BaseModel
 from sqlalchemy.orm import Session
 from sqlalchemy import desc
 from typing import Optional
 
 from backend.db.session import get_db
-from backend.db.models import TrafficEvent, Alert
+from backend.db.models import TrafficEvent, Alert, AlertAuditLog, User
+from backend.utils.security import get_current_user
 
 # ── Events ────────────────────────────────────────────────────────────────────
-events_router = APIRouter(prefix="/api/events", tags=["Events"])
+events_router = APIRouter(prefix="/api/events", tags=["Events"], dependencies=[Depends(get_current_user)])
 
 
 @events_router.get("")
@@ -70,7 +72,7 @@ def list_events(
 
 
 # ── Alerts ────────────────────────────────────────────────────────────────────
-alerts_router = APIRouter(prefix="/api/alerts", tags=["Alerts"])
+alerts_router = APIRouter(prefix="/api/alerts", tags=["Alerts"], dependencies=[Depends(get_current_user)])
 
 
 @alerts_router.get("")
@@ -108,20 +110,29 @@ def list_alerts(
     ]
 
 
+class AlertStatusUpdate(BaseModel):
+    status: str
+
+
 @alerts_router.patch("/{alert_id}/status")
-def update_alert_status(alert_id: int, body: dict, db: Session = Depends(get_db)):
+def update_alert_status(alert_id: int, body: AlertStatusUpdate, db: Session = Depends(get_db),
+                        current_user: User = Depends(get_current_user)):
     """Update alert status (NEW / INVESTIGATING / RESOLVED / FALSE_POSITIVE)."""
     alert = db.query(Alert).filter(Alert.id == alert_id).first()
     if not alert:
         from fastapi import HTTPException
         raise HTTPException(status_code=404, detail="Alert not found")
     
-    new_status = body.get("status", "").upper()
+    new_status = body.status.upper()
     valid = {"NEW", "INVESTIGATING", "RESOLVED", "FALSE_POSITIVE"}
     if new_status not in valid:
         from fastapi import HTTPException
         raise HTTPException(status_code=400, detail=f"Invalid status. Must be one of: {valid}")
     
-    alert.status = new_status
-    db.commit()
+    if alert.status != new_status:
+        db.add(AlertAuditLog(alert_id=alert.id, user_id=current_user.id,
+                             old_status=alert.status, new_status=new_status))
+        alert.status = new_status
+        alert.updated_by = current_user.username
+        db.commit()
     return {"id": alert_id, "status": new_status}

@@ -1,5 +1,5 @@
 """
-Model Training Script — trains Stage 1 (Isolation Forest) and Stage 2 (Random Forest).
+Model Training Script — trains Stage 1 (Isolation Forest) and Stage 2 (Random Forest or Nearest Centroid).
 
 Usage:
     python -m backend.scripts.train_models [--csv PATH]
@@ -28,11 +28,15 @@ SYNTHETIC_CSV = Path(__file__).resolve().parent.parent.parent / "datasets" / "de
 def main():
     parser = argparse.ArgumentParser(description="Train AI-NIDS ML models.")
     parser.add_argument("--csv", type=str, default=None, help="Path to CIC-IDS2017 CSV dataset.")
+    parser.add_argument("--classifier", choices=["random-forest", "centroid"], default="random-forest",
+                        help="Stage 2 classifier. Use centroid if scikit-learn cannot load.")
     args = parser.parse_args()
 
     csv_path = Path(args.csv) if args.csv else SYNTHETIC_CSV
 
     # Auto-generate synthetic dataset if missing
+    if args.csv and not csv_path.exists():
+        parser.error(f"CSV file not found: {csv_path}")
     if not csv_path.exists():
         logger.info(f"Dataset not found at {csv_path}. Generating synthetic dataset...")
         from backend.scripts.generate_synthetic_dataset import generate_dataset
@@ -51,9 +55,25 @@ def main():
 
     X, y_binary, y_multiclass = get_X_y(df)
 
-    logger.info("Fitting scaler...")
-    scaler = build_scaler(X)
-    X_scaled = scaler.transform(X)
+    # Split within each class before fitting preprocessing or models.
+    import numpy as np
+    np.random.seed(42)
+    rng = np.random.default_rng(42)
+    train_indices, test_indices = [], []
+    for label in np.unique(y_multiclass):
+        indices = np.flatnonzero(y_multiclass == label)
+        if len(indices) < 2:
+            raise ValueError(f"Class {label!r} needs at least two samples for a holdout split")
+        rng.shuffle(indices)
+        n_test = min(len(indices) - 1, max(1, round(len(indices) * 0.2)))
+        test_indices.extend(indices[:n_test])
+        train_indices.extend(indices[n_test:])
+    train_indices = np.array(train_indices)
+    test_indices = np.array(test_indices)
+    logger.info("Fitting scaler on training data only...")
+    scaler = build_scaler(X[train_indices])
+    X_train = scaler.transform(X[train_indices])
+    X_test = scaler.transform(X[test_indices])
     save_scaler(scaler)
 
     # ── Stage 1: Isolation Forest ────────────────────────────────────────────
@@ -61,16 +81,35 @@ def main():
     logger.info("STAGE 1 — Isolation Forest (Anomaly Detection)")
     logger.info("=" * 60)
     from backend.services import stage1_isolation_forest as s1
-    s1_metrics = s1.train(X_scaled, y_binary)
+    s1_metrics = s1.train(X_train, y_binary[train_indices], X_test, y_binary[test_indices])
     logger.info(f"Stage 1 metrics: {s1_metrics}")
 
-    # ── Stage 2: Random Forest ───────────────────────────────────────────────
+    # Stage 2: attack classification
     logger.info("=" * 60)
-    logger.info("STAGE 2 — Random Forest (Attack Classification)")
+    logger.info("STAGE 2 — %s (Attack Classification)", args.classifier)
     logger.info("=" * 60)
     from backend.services import stage2_random_forest as s2
-    s2_metrics = s2.train(X_scaled, y_multiclass)
+    s2_metrics = s2.train(X_train, y_multiclass[train_indices], X_test, y_multiclass[test_indices],
+                          classifier=args.classifier)
     logger.info(f"Stage 2 metrics (accuracy={s2_metrics['accuracy']}, macro_f1={s2_metrics['macro_f1']})")
+
+    # Evaluate the actual inference path on the same held-out samples.
+    import json
+    from backend.services.evaluation import classification_metrics
+    stage1 = s1.load_model()
+    stage2, encoder = s2.load_model()
+    labels, _, _ = s2.predict(stage2, encoder, X_test)
+    # Stage 1 scores all flows; Stage 2 independently assigns their labels.
+    report = {
+        "split": {"method": "stratified", "seed": 42, "test_fraction": 0.2},
+        "stage1": s1_metrics, "stage2": s2_metrics,
+        "stage1_anomalies_flagged": int(s1.is_anomaly(stage1, X_test).sum()),
+        "pipeline": classification_metrics(y_multiclass[test_indices], labels, sorted(set(y_multiclass))),
+    }
+    metrics_path = Path(__file__).resolve().parent.parent.parent / "models" / "metrics.json"
+    metrics_path.write_text(json.dumps(report, indent=2), encoding="utf-8")
+    logger.info("Pipeline holdout accuracy=%s macro F1=%s",
+                report["pipeline"]["accuracy"], report["pipeline"]["macro_f1"])
 
     # ── Persist metrics to DB ────────────────────────────────────────────────
     try:
@@ -103,9 +142,9 @@ def main():
             is_active=True,
         ))
         db.add(MLModel(
-            name="Random Forest Classifier",
+            name=f"{s2_metrics['algorithm']} Classifier",
             version="v1.0",
-            algorithm="RandomForestClassifier",
+            algorithm=s2_metrics["algorithm"],
             accuracy=s2_metrics.get("accuracy"),
             precision=None,
             recall=None,
@@ -122,7 +161,7 @@ def main():
 
     logger.info("=" * 60)
     logger.info("Training complete.")
-    logger.info(f"  Stage 1 AUROC: {s1_metrics.get('auroc', 'N/A')}")
+    logger.info("  Stage 1 F1: %s", s1_metrics.get("f1_anomaly"))
     logger.info(f"  Stage 2 Accuracy: {s2_metrics.get('accuracy', 'N/A')}")
     logger.info(f"  Stage 2 Macro F1: {s2_metrics.get('macro_f1', 'N/A')}")
     logger.info("Models saved to: models/")

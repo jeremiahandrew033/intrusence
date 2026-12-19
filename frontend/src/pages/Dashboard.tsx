@@ -20,6 +20,7 @@ interface DashboardStats {
   currentRiskScore: number;
   activeThreats: number;
   recentFeed?: ThreatEvent[];
+  riskComponents?: Record<string, number>;
 }
 
 interface ThreatEvent {
@@ -139,39 +140,6 @@ function StatCard({
 }
 
 // ── Main Dashboard ────────────────────────────────────────────────────────────
-const DEMO_STATS: DashboardStats = {
-  totalTraffic: 124500,
-  anomaliesDetected: 342,
-  currentRiskScore: 73.5,
-  activeThreats: 12,
-  recentFeed: [
-    { id: 1, timestamp: '2026-10-04 11:42:00', source_ip: '192.168.1.145', attack_type: 'DDoS', severity: 'CRITICAL', data_source: 'demo', risk_score: 88 },
-    { id: 2, timestamp: '2026-10-04 11:40:12', source_ip: '192.168.1.132', attack_type: 'PortScan', severity: 'MEDIUM', data_source: 'dataset', risk_score: 42 },
-    { id: 3, timestamp: '2026-10-04 11:39:55', source_ip: '192.168.1.178', attack_type: 'Web Attack-SQL Injection', severity: 'HIGH', data_source: 'demo', risk_score: 67 },
-    { id: 4, timestamp: '2026-10-04 11:37:01', source_ip: '192.168.1.112', attack_type: 'SSH-Patator', severity: 'HIGH', data_source: 'demo', risk_score: 61 },
-    { id: 5, timestamp: '2026-10-04 11:35:44', source_ip: '192.168.1.190', attack_type: 'Bot', severity: 'CRITICAL', data_source: 'demo', risk_score: 84 },
-  ],
-};
-
-const DEMO_TREND = [
-  { time: '10:00', score: 8, anomaly: 0.12 },   { time: '10:05', score: 14, anomaly: 0.18 },
-  { time: '10:10', score: 6, anomaly: 0.08 },    { time: '10:15', score: 45, anomaly: 0.55 },
-  { time: '10:20', score: 82, anomaly: 0.88 },   { time: '10:25', score: 91, anomaly: 0.95 },
-  { time: '10:30', score: 74, anomaly: 0.80 },   { time: '10:35', score: 52, anomaly: 0.60 },
-  { time: '10:40', score: 34, anomaly: 0.42 },   { time: '10:45', score: 67, anomaly: 0.73 },
-  { time: '10:50', score: 78, anomaly: 0.82 },   { time: '10:55', score: 45, anomaly: 0.51 },
-];
-
-const DEMO_THREATS = [
-  { name: 'DDoS', value: 87 },
-  { name: 'DoS Hulk', value: 52 },
-  { name: 'PortScan', value: 43 },
-  { name: 'Bot', value: 29 },
-  { name: 'Web Attack-SQL Injection', value: 18 },
-  { name: 'SSH-Patator', value: 14 },
-  { name: 'Infiltration', value: 9 },
-];
-
 export default function Dashboard() {
   const [loading, setLoading] = useState(true);
   const [stats, setStats] = useState<DashboardStats | null>(null);
@@ -180,13 +148,13 @@ export default function Dashboard() {
   const [isDemo, setIsDemo] = useState(false);
   const [lastRefresh, setLastRefresh] = useState<Date>(new Date());
 
-  const RISK_COMPONENTS = stats ? [
-    { label: 'Severity', value: stats.currentRiskScore * 0.35, color: '#FF3131' },
-    { label: 'Confidence', value: stats.currentRiskScore * 0.25, color: '#E50914' },
-    { label: 'Anomaly Score', value: stats.currentRiskScore * 0.20, color: '#FF6B00' },
-    { label: 'Frequency', value: stats.currentRiskScore * 0.10, color: '#FFB000' },
-    { label: 'Criticality', value: stats.currentRiskScore * 0.10, color: '#888888' },
-  ] : [];
+  const RISK_COMPONENTS = [
+    { label: 'Severity', key: 'attack_severity', color: '#FF3131' },
+    { label: 'Confidence', key: 'model_confidence', color: '#E50914' },
+    { label: 'Anomaly Score', key: 'anomaly_score', color: '#FF6B00' },
+    { label: 'Frequency', key: 'attack_frequency', color: '#FFB000' },
+    { label: 'Criticality', key: 'asset_criticality', color: '#888888' },
+  ].map(c => ({ ...c, value: stats?.riskComponents?.[c.key] ?? 0 }));
 
   const fetchData = useCallback(async () => {
     try {
@@ -199,14 +167,15 @@ export default function Dashboard() {
       setTrend(t.data);
       setThreats(th.data);
       setIsDemo(false);
+      setLastRefresh(new Date());
     } catch {
-      setStats(DEMO_STATS);
-      setTrend(DEMO_TREND);
-      setThreats(DEMO_THREATS);
+      setStats(null);
+      setTrend([]);
+      setThreats([]);
       setIsDemo(true);
     } finally {
       setLoading(false);
-      setLastRefresh(new Date());
+
     }
   }, []);
 
@@ -230,14 +199,14 @@ export default function Dashboard() {
   const score = stats?.currentRiskScore ?? 0;
 
   return (
-    <div className="p-8 pb-20 max-w-screen-2xl mx-auto fade-in">
+    <div className="p-8 pb-20 max-w-screen-2xl mx-auto page-enter">
       {/* Header */}
       <PageHeader title="Real-Time Intelligence" subtitle="AI-powered network monitoring · CIC-IDS2017 Dataset">
         <div className="flex items-center gap-2">
           <span className={`pulse-dot ${isDemo ? 'bg-[#FFB000]' : 'bg-[#FF3131]'}`}
             style={{ color: isDemo ? '#FFB000' : '#FF3131' }} />
           <span className="text-xs text-[#888888]">
-            {isDemo ? 'Demo Mode' : 'Live Backend'}
+            {isDemo ? 'Backend unavailable' : 'Connected'}
           </span>
         </div>
         <span className="text-xs text-[#888888]">
@@ -251,7 +220,7 @@ export default function Dashboard() {
       {/* ── Row 1: Stats + Gauge ────────────────────────────────────── */}
       <div className="grid grid-cols-1 lg:grid-cols-5 gap-5 mb-6">
         {/* 4 stat cards */}
-        <div className="lg:col-span-4 grid grid-cols-2 xl:grid-cols-4 gap-5">
+        <div className="lg:col-span-4 grid grid-cols-2 xl:grid-cols-4 gap-5 reveal-stagger">
           <StatCard
             title="Total Packets"
             value={stats?.totalTraffic.toLocaleString()}
@@ -268,7 +237,7 @@ export default function Dashboard() {
             title="Active Threats"
             value={stats?.activeThreats.toLocaleString()}
             icon={<Zap size={18} className="text-[#FF3131]" />}
-            sub="Random Forest Stage 2"
+            sub="Random Forest / Centroid Stage 2"
             alertLevel={stats && stats.activeThreats > 10 ? 'high' : 'none'}
           />
           <StatCard
@@ -287,12 +256,12 @@ export default function Dashboard() {
       </div>
 
       {/* ── Row 2: Area Chart + Risk Components ────────────────────── */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-5 mb-6">
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-5 mb-6 reveal-stagger">
         <div className="lg:col-span-2 glass-panel p-6 scanline-container">
           <div className="flex justify-between items-center mb-5">
             <div>
               <h3 className="text-base font-semibold text-[#F5F5F5]">Anomaly Score Timeline</h3>
-              <p className="text-xs text-[#888888] mt-0.5">Isolation Forest Output · Risk Score (0–100)</p>
+              <p className="text-xs text-[#888888] mt-0.5">Recent event risk scores (0–100)</p>
             </div>
             <div className="flex items-center gap-2">
               <span className="w-2 h-2 rounded-full bg-[#FF3131] animate-pulse" />
@@ -335,7 +304,7 @@ export default function Dashboard() {
           </div>
           <div className="mt-4 p-3 rounded-xl bg-[#181818] border border-[#262626]">
             <p className="text-[10px] text-[#888888] leading-relaxed">
-              <strong className="text-[#F5F5F5]">Project Risk Score</strong> — custom 5-component weighted metric (not an industry standard). Components: severity (35%), confidence (25%), anomaly (20%), frequency (10%), criticality (10%).
+              <strong className="text-[#F5F5F5]">Project Risk Score</strong> — custom 5-component weighted metric (not an industry standard). Components: severity (30%), confidence (25%), anomaly (20%), frequency (15%), criticality (10%).
             </p>
           </div>
         </div>
@@ -349,7 +318,7 @@ export default function Dashboard() {
             <Cpu size={16} className="text-[#FF6B00]" />
             <div>
               <h3 className="text-base font-semibold text-[#F5F5F5]">Threat Classification</h3>
-              <p className="text-xs text-[#888888] mt-0.5">Random Forest · Stage 2</p>
+              <p className="text-xs text-[#888888] mt-0.5">Random Forest / Centroid · Stage 2</p>
             </div>
           </div>
           <div className="h-[260px]">
@@ -379,7 +348,7 @@ export default function Dashboard() {
                 <p className="text-xs text-[#888888] mt-0.5">Most recent malicious events</p>
               </div>
             </div>
-            {isDemo && <span className="badge badge-demo">◈ DEMO</span>}
+            {isDemo && <span className="badge badge-demo">Unavailable</span>}
           </div>
 
           <div className="overflow-x-auto">

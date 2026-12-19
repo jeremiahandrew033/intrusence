@@ -117,7 +117,7 @@ export default function Layout() {
             <div className="w-px h-4 bg-[#262626]" />
             <div className="flex items-center gap-2">
               <span className="pulse-dot bg-[#FF6B00]" style={{ color: '#FF6B00' }} />
-              <span className="text-xs text-[#888888]">Stage 2: Random Forest</span>
+              <span className="text-xs text-[#888888]">Stage 2: Random Forest / Centroid</span>
             </div>
           </div>
         </div>
@@ -135,7 +135,7 @@ function NavItem({ to, icon, label }: { to: string; icon: React.ReactNode; label
   return (
     <NavLink to={to}
       className={({ isActive }) =>
-        `flex items-center gap-3 px-3 py-2.5 rounded-xl transition-all duration-200 group ${isActive
+        `nav-link flex items-center gap-3 px-3 py-2.5 rounded-xl transition-all duration-200 group ${isActive ? 'is-active' : ''} ${isActive
           ? 'text-[#F5F5F5] bg-[#E50914]/15 border border-[#E50914]/40 font-semibold'
           : 'text-[#888888] hover:text-[#F5F5F5] hover:bg-[#181818] border border-transparent'}`
       }>

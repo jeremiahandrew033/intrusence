@@ -43,12 +43,13 @@ def _build_tree(X: np.ndarray, max_depth: int, depth: int = 0) -> _ITree:
         node.is_leaf = True
         return node
     # Random feature + random split between min and max
-    feat = np.random.randint(0, X.shape[1])
-    col = X[:, feat]
-    lo, hi = col.min(), col.max()
-    if lo == hi:
+    varying = np.flatnonzero(np.max(X, axis=0) > np.min(X, axis=0))
+    if not len(varying):
         node.is_leaf = True
         return node
+    feat = int(np.random.choice(varying))
+    col = X[:, feat]
+    lo, hi = col.min(), col.max()
     split = np.random.uniform(lo, hi)
     node.split_feature = feat
     node.split_value = split
@@ -76,9 +77,13 @@ class NumpyIsolationForest:
         self.trees: list[_ITree] = []
         self.max_depth = int(np.ceil(np.log2(max_samples)))
         self._threshold = 0.5  # anomaly score threshold (set after fit)
+        self.sample_size_ = max_samples
 
     def fit(self, X: np.ndarray) -> "NumpyIsolationForest":
+        if len(X) < 2:
+            raise ValueError("At least two benign samples are required")
         n = min(self.max_samples, len(X))
+        self.sample_size_ = n
         self.trees = []
         for _ in range(self.n_estimators):
             idx = np.random.choice(len(X), n, replace=False)
@@ -89,7 +94,8 @@ class NumpyIsolationForest:
         return self
 
     def _raw_scores(self, X: np.ndarray) -> np.ndarray:
-        c_n = _c(min(self.max_samples, len(X)))
+        # Use the training subsample size for every prediction batch.
+        c_n = _c(getattr(self, "sample_size_", self.max_samples))
         scores = np.zeros(len(X))
         for i, x in enumerate(X):
             avg_path = np.mean([_path_length(x, t, 0) for t in self.trees])
@@ -106,7 +112,7 @@ class NumpyIsolationForest:
         return np.where(scores > self._threshold, -1, 1)
 
 
-def train(X_train: np.ndarray, y_binary: np.ndarray) -> dict:
+def train(X_train: np.ndarray, y_binary: np.ndarray, X_eval=None, y_eval=None) -> dict:
     """
     Train Isolation Forest on benign samples only.
     Args:
@@ -128,7 +134,9 @@ def train(X_train: np.ndarray, y_binary: np.ndarray) -> dict:
     model.fit(X_benign)
 
     # Evaluate
-    preds = model.predict(X_train)
+    X_eval = X_train if X_eval is None else X_eval
+    y_binary = y_binary if y_eval is None else y_eval
+    preds = model.predict(X_eval)
     pred_binary = np.where(preds == -1, 1, 0)
 
     tp = int(np.sum((pred_binary == 1) & (y_binary == 1)))
@@ -145,6 +153,7 @@ def train(X_train: np.ndarray, y_binary: np.ndarray) -> dict:
         "contamination": 0.05,
         "n_estimators": 100,
         "training_samples": len(X_benign),
+        "evaluation_samples": len(X_eval),
     }
 
     joblib.dump(model, MODEL_PATH)

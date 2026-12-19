@@ -84,7 +84,7 @@ def load_dataset(csv_path: str | Path) -> pd.DataFrame:
     if LABEL_COL not in df.columns:
         raise ValueError(f"Dataset has no '{LABEL_COL}' column.")
 
-    df = df[available + [LABEL_COL]].copy()
+    df = df[FEATURE_COLS + [LABEL_COL]].copy()
 
     # Replace inf/NaN
     df.replace([np.inf, -np.inf], np.nan, inplace=True)
@@ -124,7 +124,7 @@ def get_X_y(df: pd.DataFrame) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     Returns: X, y_binary (0=benign, 1=malicious), y_multiclass (label strings)
     """
     X = df[FEATURE_COLS].values.astype(np.float32)
-    y_str = df[LABEL_COL].values
+    y_str = df[LABEL_COL].astype(str).str.strip().values
 
     y_binary = np.where(y_str == BENIGN_LABEL, 0, 1)
     y_multiclass = y_str  # keep as strings
@@ -136,7 +136,14 @@ def preprocess_single(features: dict) -> np.ndarray:
     """
     Convert a raw feature dict (from inference endpoint) into a scaled numpy array.
     """
-    row = np.array([float(features.get(col, 0)) for col in FEATURE_COLS], dtype=np.float32)
+    def numeric(value):
+        try:
+            value = float(value)
+            return max(-1e12, min(value, 1e12)) if np.isfinite(value) else 0.0
+        except (TypeError, ValueError, OverflowError):
+            return 0.0
+
+    row = np.array([numeric(features.get(col, 0)) for col in FEATURE_COLS], dtype=np.float32)
     row = np.clip(row, -1e12, 1e12)
     row = np.nan_to_num(row, nan=0.0, posinf=0.0, neginf=0.0)
 

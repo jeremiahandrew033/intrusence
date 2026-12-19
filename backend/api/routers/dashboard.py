@@ -4,9 +4,10 @@ from sqlalchemy import func
 from datetime import datetime, timedelta, timezone
 
 from backend.db.session import get_db
+from backend.utils.security import get_current_user
 from backend.db.models import TrafficEvent, Alert
 
-router = APIRouter(prefix="/api/dashboard", tags=["Dashboard"])
+router = APIRouter(prefix="/api/dashboard", tags=["Dashboard"], dependencies=[Depends(get_current_user)])
 
 def utcnow():
     return datetime.now(timezone.utc)
@@ -40,7 +41,16 @@ def get_dashboard_stats(db: Session = Depends(get_db)):
         } for e in feed_events
     ]
     
+    component_values = {}
+    for event in recent_events:
+        for key, value in (event.risk_components or {}).items():
+            if isinstance(value, (int, float)):
+                component_values.setdefault(key, []).append(value)
+    component_averages = {key: round(sum(values) / len(values), 1)
+                          for key, values in component_values.items()}
+
     return {
+        "riskComponents": component_averages,
         "totalTraffic": total_traffic,
         "anomaliesDetected": anomalies,
         "currentRiskScore": avg_risk,
