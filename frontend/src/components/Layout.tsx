@@ -117,7 +117,7 @@ export default function Layout() {
             <div className="w-px h-4 bg-[#262626]" />
             <div className="flex items-center gap-2">
               <span className="pulse-dot bg-[#FF6B00]" style={{ color: '#FF6B00' }} />
-              <span className="text-xs text-[#888888]">Stage 2: Random Forest</span>
+              <span className="text-xs text-[#888888]">Stage 2: Nearest Centroid</span>
             </div>
           </div>
         </div>

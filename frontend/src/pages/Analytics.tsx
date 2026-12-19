@@ -64,12 +64,12 @@ const CUSTOM_PIE_LABEL = ({ cx, cy, midAngle, innerRadius, outerRadius, percent 
 };
 
 export default function AnalyticsPage() {
-  const [threatDist, setThreatDist] = useState(DEMO_THREAT_PIE);
-  const [hourly, setHourly] = useState(DEMO_HOURLY);
-  const [severityTrend, setSeverityTrend] = useState(DEMO_SEVERITY_TREND);
-  const [radarData, setRadarData] = useState(DEMO_RADAR);
+  const [threatDist, setThreatDist] = useState<typeof DEMO_THREAT_PIE>([]);
+  const [hourly, setHourly] = useState<typeof DEMO_HOURLY>([]);
+  const [severityTrend, setSeverityTrend] = useState<typeof DEMO_SEVERITY_TREND>([]);
+  const [radarData, setRadarData] = useState<typeof DEMO_RADAR>([]);
   const [loading, setLoading] = useState(false);
-  const [isDemo, setIsDemo] = useState(true);
+  const [isDemo, setIsDemo] = useState(false);
 
   const fetchData = async () => {
     setLoading(true);
@@ -81,11 +81,16 @@ export default function AnalyticsPage() {
         client.get('/analytics/radar'),
       ]);
 
-      if (td.data.length > 0)  { setThreatDist(td.data); setIsDemo(false); }
-      if (hr.data.length > 0)  { setHourly(hr.data); }
-      if (sv.data.length > 0)  { setSeverityTrend(sv.data); }
-      if (rd.data.length > 0)  { setRadarData(rd.data); }
+      setThreatDist(td.data);
+      setHourly(hr.data);
+      setSeverityTrend(sv.data);
+      setRadarData(rd.data);
+      setIsDemo(false);
     } catch {
+      setThreatDist([]);
+      setHourly([]);
+      setSeverityTrend([]);
+      setRadarData([]);
       setIsDemo(true);
     } finally {
       setLoading(false);
@@ -99,7 +104,7 @@ export default function AnalyticsPage() {
   return (
     <div className="p-8 pb-20 max-w-screen-2xl mx-auto fade-in">
       <PageHeader title="Analytics" subtitle="Threat intelligence · statistical breakdown · trend analysis">
-        {isDemo && <span className="badge badge-demo">◈ DEMO</span>}
+        {isDemo && <span className="badge badge-demo">Backend unavailable</span>}
         <button onClick={fetchData} disabled={loading} className="btn btn-ghost btn-sm">
           {loading ? <Spinner size={13} /> : <RefreshCw size={13} />}
           Refresh

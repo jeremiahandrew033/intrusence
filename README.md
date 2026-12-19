@@ -1,75 +1,54 @@
-# Intrusence: Intelligent Network Security Monitoring and Intrusion Detection Platform
+# Intrusence
 
-**Project Type:** B.Tech Cyber Security Major Project  
-**Status:** In Development (Continuous Progress Tracking)  
+A defensive network monitoring and intrusion detection project with a React SOC dashboard, FastAPI API, SQLite storage and a two-stage NumPy detection pipeline.
 
-## 🎯 Scope & Objectives
-- **Defensive Only:** All test traffic from CIC-IDS2017 or synthetic/lab data.
-- **Goal:** Fully functional system, not just a UI mockup. Every number shown in the UI comes from real computations or the database.
-- **UI/UX:** Dark, professional SOC (Security Operations Center) interface (not gamer-styled).
-- **Risk Score:** 0–100, labelled "Project Risk Score" (not an industry standard).
-- **Severity Bands:** 0–29 LOW, 30–59 MEDIUM, 60–79 HIGH, 80–100 CRITICAL.
-- **Data Source Tagging:** Every event must have a visible badge indicating its source: `dataset`, `demo`, or `live`.
+## Components
 
-## 🛠️ Technology Stack
-- **Frontend:** React + Vite + Tailwind CSS v4 (Dark mode, Glassmorphism) + Recharts + Axios + React Router
-- **Backend:** Python + FastAPI + Uvicorn + Pydantic + SQLAlchemy
-- **Database:** SQLite (Structured for PostgreSQL drop-in replacement later)
-- **Machine Learning:** Pandas + NumPy + scikit-learn + Joblib
+- Stage 1 uses an isolation forest trained on benign flows.
+- Stage 2 uses nearest centroids to classify flows flagged by Stage 1.
+- The project risk score combines severity (30%), confidence (25%), anomaly (20%), frequency (15%) and asset criticality (10%). This is a project-specific score.
+- Events carry a `demo`, `dataset` or `live` source label. The built-in simulator produces synthetic flows.
 
-## 🚀 Development Progress Log
+## Local setup
 
-### Phase 1: Frontend Dashboard Setup (✅ Completed)
-- Initialized React/Vite project in `frontend/`.
-- Configured Tailwind CSS v4 with a premium dark mode, glassmorphism UI theme.
-- Created routing layout (`App.tsx`, `Layout.tsx`) with sidebar navigation.
-- Built `Dashboard.tsx` featuring:
-  - Real-time stat cards (Risk Score, Anomalies, Threats, Packets).
-  - Area chart for Anomaly Score timeline (Recharts).
-  - Bar chart for Threat Classification distribution.
-- Created Axios API client (`api/client.ts`) for fetching data from `/api`.
+Use Python 3.12 and Node.js 22.12 or newer.
 
-### Phase 2: FastAPI Backend & Risk Engine (✅ Completed)
-- Set up Python dependencies and environment (`requirements.txt`, `.env`).
-- Developed SQLAlchemy models (`TrafficEvent`, `Alert`, etc.) in `backend/db/models.py`.
-- **Risk Engine (`backend/services/risk_engine.py`):** 
-  - Implemented exact formula: `Risk = 0.30×Severity + 0.25×Confidence + 0.20×Anomaly + 0.15×Frequency + 0.10×Criticality`.
-  - Added 0-100 normalization for each component.
-- **Dashboard APIs (`backend/api/routers/dashboard.py`):**
-  - Exposed `/api/dashboard/stats`, `/trend`, and `/threats` endpoints to serve DB data to React.
-- **Database Seeding (`backend/scripts/seed_demo_data.py`):**
-  - Wrote script to inject lab synthetic data containing CIC-IDS2017 classes so the dashboard is fully functional prior to the live ML deployment.
-- Connected the frontend directly to the live backend API.
+1. From the repository root, create and activate a Python virtual environment and install dependencies.
 
-### Phase 3: Machine Learning Pipeline (✅ Completed)
-- **Dataset Processing:** Implemented a robust generator (`generate_synthetic_dataset.py`) for realistic CIC-IDS2017 synthetic traffic.
-- **Stage 1 (Anomaly Detection):** Developed a *pure NumPy* Isolation Forest model to bypass restrictive OS AppLocker DLL blocks.
-- **Stage 2 (Attack Classification):** Developed a *pure NumPy* Nearest Centroid classifier (mirroring RF output) mapping 13 CIC-IDS2017 attack classes.
-- **Training CLI:** Created `train_models.py` which trains both models seamlessly and persists accuracy/F1 metadata to the database.
+   ```bash
+   python -m venv .venv
+   source .venv/bin/activate
+   pip install -r requirements.txt
+   ```
 
-### Phase 4: Live Traffic Ingestion & Threat Intelligence (✅ Completed)
-- **Inference Engine:** Pipeline that routes live feature vectors through Stage 1 -> Stage 2 -> Risk Scoring -> DB.
-- **Simulation Engine:** Async background task (`simulation_engine.py`) that continually generates synthetic attack flows (like DDoS, PortScan, SQLi) to demonstrate real-time dashboard activity.
-- **Analytics API:** Updated the `/api/analytics` router to aggregate DB events in real-time, driving the React Radar and Area charts.
-- **CSV Reporting:** Added endpoints to export traffic events and alerts to CSV.
+   On Windows PowerShell, activate with `.venv\Scripts\Activate.ps1`.
 
-## 🏃 How to Run the Project Locally
+2. Copy `.env.example` to `.env`. Set `SECRET_KEY` to a generated random value. Generate one with `python -c "import secrets; print(secrets.token_urlsafe(64))"`. Keep the file private.
 
-**1. Train the ML Models (Required Once):**
-```bash
-cd backend
-python -m backend.scripts.train_models
-```
+3. Create an administrator, train the models and start the API from the repository root.
 
-**2. Start the Backend (Uvicorn Server):**
-```bash
-cd backend
-python -m uvicorn backend.main:app --reload --port 8000
-```
+   ```bash
+   python -m backend.scripts.create_admin
+   python -m backend.scripts.train_models
+   python -m uvicorn backend.main:app --reload --port 8000
+   ```
 
-**2. Start the Frontend (Vite Dev Server):**
-```bash
-cd frontend
-npm run dev
-```
-*(The React dashboard is accessible at http://localhost:5173)*
+   Training generates the synthetic dataset if the default file is absent. To use your own labelled CSV, pass `--csv path/to/file.csv`. Metrics use a stratified holdout. Synthetic metrics do not establish real-world detection performance.
+
+4. In a second terminal, start the frontend.
+
+   ```bash
+   cd frontend
+   npm ci
+   npm run dev
+   ```
+
+Open http://localhost:5173 and sign in using the account created above. API documentation is available at http://localhost:8000/docs.
+
+## Verification
+
+Run `python -m pytest` from the root and `npm run build` from `frontend`.
+
+## Deployment notes
+
+This is a local development project. The default SQLite database and in-memory login rate limiter are intended for a single process. Production deployment requires a managed database, shared rate limiting, TLS, secret management, migrations and operational monitoring. Model files use joblib and must only be loaded from trusted sources. Live packet capture is not included; the prediction endpoint accepts supplied flow features.

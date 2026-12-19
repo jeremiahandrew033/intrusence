@@ -60,3 +60,7 @@ desktop.ini
 .pytest_cache/
 htmlcov/
 .coverage
+
+# SQLite runtime sidecars
+*.db-shm
+*.db-wal

@@ -9,8 +9,6 @@ import sys
 import pytest
 from fastapi.testclient import TestClient
 
-# Ensure project root is importable
-sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", ".."))
 
 # Set a valid SECRET_KEY for tests (before importing the app)
 os.environ["SECRET_KEY"] = "test-secret-key-that-is-at-least-32-characters-long-for-testing"
@@ -66,7 +64,7 @@ class TestHealthCheck:
         assert response.status_code == 200
         data = response.json()
         assert data["status"] == "healthy"
-        assert data["service"] == "AI-NIDS"
+        assert data["service"] == "Intrusence"
 
     def test_health_has_version(self, client: TestClient):
         response = client.get("/api/health")
@@ -135,3 +133,36 @@ class TestProtectedRoutes:
             headers={"Authorization": "Bearer invalid.token.here"},
         )
         assert response.status_code == 401
+
+
+@pytest.mark.parametrize("path", [
+    "/api/dashboard/stats", "/api/dashboard/trend", "/api/dashboard/threats",
+    "/api/events", "/api/alerts",
+])
+def test_monitoring_routes_require_auth(client, path):
+    assert client.get(path).status_code == 401
+
+
+def test_alert_update_requires_auth(client):
+    assert client.patch("/api/alerts/1/status", json={"status": "RESOLVED"}).status_code == 401
+
+
+def test_alert_update_records_audit(client, admin_token):
+    from backend.db import session
+    from backend.db.models import TrafficEvent, Alert, AlertAuditLog
+    with session.SessionLocal() as db:
+        event = TrafficEvent(prediction="MALICIOUS", data_source="demo")
+        db.add(event)
+        db.flush()
+        alert = Alert(event_id=event.id, status="NEW")
+        db.add(alert)
+        db.commit()
+        alert_id = alert.id
+    response = client.patch(f"/api/alerts/{alert_id}/status",
+                            json={"status": "RESOLVED"},
+                            headers={"Authorization": f"Bearer {admin_token}"})
+    assert response.status_code == 200
+    with session.SessionLocal() as db:
+        log = db.query(AlertAuditLog).filter_by(alert_id=alert_id).one()
+        assert (log.old_status, log.new_status) == ("NEW", "RESOLVED")
+        assert log.user_id is not None

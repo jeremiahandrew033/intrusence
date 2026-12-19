@@ -1,5 +1,5 @@
 """
-Model Training Script — trains Stage 1 (Isolation Forest) and Stage 2 (Random Forest).
+Model Training Script — trains Stage 1 (Isolation Forest) and Stage 2 (Nearest Centroid).
 
 Usage:
     python -m backend.scripts.train_models [--csv PATH]
@@ -33,6 +33,8 @@ def main():
     csv_path = Path(args.csv) if args.csv else SYNTHETIC_CSV
 
     # Auto-generate synthetic dataset if missing
+    if args.csv and not csv_path.exists():
+        parser.error(f"CSV file not found: {csv_path}")
     if not csv_path.exists():
         logger.info(f"Dataset not found at {csv_path}. Generating synthetic dataset...")
         from backend.scripts.generate_synthetic_dataset import generate_dataset
@@ -51,9 +53,25 @@ def main():
 
     X, y_binary, y_multiclass = get_X_y(df)
 
-    logger.info("Fitting scaler...")
-    scaler = build_scaler(X)
-    X_scaled = scaler.transform(X)
+    # Split within each class before fitting preprocessing or models.
+    import numpy as np
+    np.random.seed(42)
+    rng = np.random.default_rng(42)
+    train_indices, test_indices = [], []
+    for label in np.unique(y_multiclass):
+        indices = np.flatnonzero(y_multiclass == label)
+        if len(indices) < 2:
+            raise ValueError(f"Class {label!r} needs at least two samples for a holdout split")
+        rng.shuffle(indices)
+        n_test = min(len(indices) - 1, max(1, round(len(indices) * 0.2)))
+        test_indices.extend(indices[:n_test])
+        train_indices.extend(indices[n_test:])
+    train_indices = np.array(train_indices)
+    test_indices = np.array(test_indices)
+    logger.info("Fitting scaler on training data only...")
+    scaler = build_scaler(X[train_indices])
+    X_train = scaler.transform(X[train_indices])
+    X_test = scaler.transform(X[test_indices])
     save_scaler(scaler)
 
     # ── Stage 1: Isolation Forest ────────────────────────────────────────────
@@ -61,15 +79,15 @@ def main():
     logger.info("STAGE 1 — Isolation Forest (Anomaly Detection)")
     logger.info("=" * 60)
     from backend.services import stage1_isolation_forest as s1
-    s1_metrics = s1.train(X_scaled, y_binary)
+    s1_metrics = s1.train(X_train, y_binary[train_indices], X_test, y_binary[test_indices])
     logger.info(f"Stage 1 metrics: {s1_metrics}")
 
-    # ── Stage 2: Random Forest ───────────────────────────────────────────────
+    # ── Stage 2: Nearest Centroid ───────────────────────────────────────────────
     logger.info("=" * 60)
-    logger.info("STAGE 2 — Random Forest (Attack Classification)")
+    logger.info("STAGE 2 — Nearest Centroid (Attack Classification)")
     logger.info("=" * 60)
     from backend.services import stage2_random_forest as s2
-    s2_metrics = s2.train(X_scaled, y_multiclass)
+    s2_metrics = s2.train(X_train, y_multiclass[train_indices], X_test, y_multiclass[test_indices])
     logger.info(f"Stage 2 metrics (accuracy={s2_metrics['accuracy']}, macro_f1={s2_metrics['macro_f1']})")
 
     # ── Persist metrics to DB ────────────────────────────────────────────────
@@ -103,9 +121,9 @@ def main():
             is_active=True,
         ))
         db.add(MLModel(
-            name="Random Forest Classifier",
+            name="Nearest Centroid Classifier",
             version="v1.0",
-            algorithm="RandomForestClassifier",
+            algorithm="NearestCentroid",
             accuracy=s2_metrics.get("accuracy"),
             precision=None,
             recall=None,

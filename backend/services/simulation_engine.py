@@ -143,7 +143,7 @@ async def _run_simulation(db_factory, alert_threshold: int, events_per_second: f
                 asset_criticality=random.uniform(2, 5),
             )
 
-            # Write to DB in a thread pool (avoid blocking event loop)
+            # Persist this synthetic flow in its own database session.
             db = db_factory()
             try:
                 write_event_to_db(
@@ -189,6 +189,8 @@ def start_simulation(db_factory, alert_threshold: int = 30, events_per_second: f
     # Create a monitoring session record
     session_id = int(datetime.now(timezone.utc).timestamp())
 
+    if db_factory is None:
+        raise RuntimeError("Database not initialized")
     _running = True
     _session_stats = {
         "running": True,
@@ -218,6 +220,7 @@ def stop_simulation() -> bool:
     if _task and not _task.done():
         _task.cancel()
     _task = None
+    _session_stats["running"] = False
     return True
 
 

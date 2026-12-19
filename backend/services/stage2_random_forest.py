@@ -1,8 +1,8 @@
 """
 Stage 2 — Attack Classifier (Pure Numpy implementation due to system restrictions).
 
-Replaces the sklearn Random Forest with a Numpy Nearest Centroid classifier
-to bypass AppLocker DLL blocks, while maintaining the same API.
+Uses a NumPy nearest centroid classifier. The module filename is retained
+for compatibility with existing deployments.
 """
 
 import logging
@@ -28,7 +28,7 @@ class NumpyLabelEncoder:
 
 
 class NumpyCentroidClassifier:
-    """Pure numpy Nearest Centroid classifier to simulate Random Forest."""
+    """Pure NumPy nearest centroid classifier."""
     def fit(self, X: np.ndarray, y: np.ndarray):
         self.classes_ = np.unique(y)
         self.centroids_ = np.zeros((len(self.classes_), X.shape[1]))
@@ -47,7 +47,7 @@ class NumpyCentroidClassifier:
         return inv_dists / inv_dists.sum(axis=1, keepdims=True)
 
 
-def train(X_train: np.ndarray, y_multiclass: np.ndarray) -> dict:
+def train(X_train: np.ndarray, y_multiclass: np.ndarray, X_eval=None, y_eval=None) -> dict:
     """
     Train pure numpy classifier.
     """
@@ -62,17 +62,20 @@ def train(X_train: np.ndarray, y_multiclass: np.ndarray) -> dict:
     model = NumpyCentroidClassifier()
     model.fit(X_train, y_enc)
 
-    # Evaluate (on training data directly for this mock)
-    y_pred = model.predict(X_train)
-    acc = np.mean(y_pred == y_enc)
+    X_eval = X_train if X_eval is None else X_eval
+    y_eval = y_multiclass if y_eval is None else y_eval
+    lookup = {label: i for i, label in enumerate(le.classes_)}
+    y_true = np.array([lookup[label] for label in y_eval])
+    y_pred = model.predict(X_eval)
+    acc = np.mean(y_pred == y_true)
     
     # Calculate simple macro F1
     f1s = []
     for c in le.classes_:
         c_idx = np.where(le.classes_ == c)[0][0]
-        tp = np.sum((y_pred == c_idx) & (y_enc == c_idx))
-        fp = np.sum((y_pred == c_idx) & (y_enc != c_idx))
-        fn = np.sum((y_pred != c_idx) & (y_enc == c_idx))
+        tp = np.sum((y_pred == c_idx) & (y_true == c_idx))
+        fp = np.sum((y_pred == c_idx) & (y_true != c_idx))
+        fn = np.sum((y_pred != c_idx) & (y_true == c_idx))
         prec = tp / (tp + fp) if (tp + fp) > 0 else 0
         rec = tp / (tp + fn) if (tp + fn) > 0 else 0
         f1s.append(2 * prec * rec / (prec + rec) if (prec + rec) > 0 else 0)
@@ -82,12 +85,12 @@ def train(X_train: np.ndarray, y_multiclass: np.ndarray) -> dict:
     metrics = {
         "accuracy": round(float(acc), 4),
         "macro_f1": round(float(macro_f1), 4),
-        "weighted_f1": round(float(macro_f1), 4),  # just mirroring for simplicity
+        "weighted_f1": round(float(np.average(f1s, weights=[np.sum(y_true == i) for i in range(len(le.classes_))])), 4),
         "n_classes": len(le.classes_),
         "classes": list(le.classes_),
         "n_estimators": 1,
         "training_samples": len(X_train),
-        "validation_samples": 0,
+        "validation_samples": len(X_eval),
         "per_class_f1": {c: round(float(f), 4) for c, f in zip(le.classes_, f1s)},
         "feature_importances_top10": [],
     }

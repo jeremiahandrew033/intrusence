@@ -3,7 +3,7 @@ Generate a synthetic CIC-IDS2017-format CSV dataset for training.
 
 This creates statistically realistic network flow features matching the
 CIC-IDS2017 schema, with correct class distributions for training both
-Isolation Forest (Stage 1) and Random Forest (Stage 2) models.
+Isolation Forest (Stage 1) and Nearest Centroid (Stage 2) models.
 
 Run: python -m backend.scripts.generate_synthetic_dataset
 """

@@ -80,7 +80,7 @@ export default function EventsPage() {
       setData(res.data);
       setIsDemo(false);
     } catch {
-      setData({ ...DEMO_EVENTS, page });
+      setData({ items: [], total: 0, page, pages: 1 });
       setIsDemo(true);
     } finally {
       setLoading(false);
@@ -97,7 +97,7 @@ export default function EventsPage() {
   return (
     <div className="p-8 pb-20 max-w-screen-2xl mx-auto fade-in">
       <PageHeader title="Security Events" subtitle="All traffic events · Stage 1 + Stage 2 AI pipeline results">
-        {isDemo && <span className="badge badge-demo">◈ DEMO</span>}
+        {isDemo && <span className="badge badge-demo">Backend unavailable</span>}
         <button onClick={fetchEvents} className="btn btn-ghost btn-sm">
           <RefreshCw size={13} />
           Refresh

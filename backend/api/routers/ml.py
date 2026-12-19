@@ -6,12 +6,13 @@ from fastapi import APIRouter, Depends, HTTPException, BackgroundTasks
 from sqlalchemy.orm import Session
 from pydantic import BaseModel, Field
 from pathlib import Path
-from typing import Optional
+from typing import Optional, Literal
 import os
 
-from backend.db.session import get_db, SessionLocal
+from backend.db.session import get_db
+from backend.db import session as db_session
 from backend.db.models import MLModel
-from backend.utils.security import get_current_user
+from backend.utils.security import get_current_user, require_admin
 
 router = APIRouter(prefix="/api/ml", tags=["Machine Learning"])
 
@@ -26,7 +27,7 @@ class PredictRequest(BaseModel):
     destination_ip: Optional[str] = None
     protocol: Optional[str] = "TCP"
     asset_criticality: float = Field(default=3.0, ge=1, le=5)
-    data_source: str = Field(default="live")
+    data_source: Literal["live", "demo", "dataset"] = Field(default="live")
 
 
 class SimulateStartRequest(BaseModel):
@@ -72,7 +73,7 @@ def get_ml_status(db: Session = Depends(get_db), _=Depends(get_current_user)):
 
 
 @router.post("/reload")
-def reload_models(_=Depends(get_current_user)):
+def reload_models(_=Depends(require_admin)):
     """Force reload of ML models from disk."""
     from backend.services.inference_engine import load_models
     ok = load_models()
@@ -84,6 +85,10 @@ def predict_single(body: PredictRequest, _=Depends(get_current_user), db: Sessio
     """Run single-event inference through the full pipeline."""
     from backend.services.inference_engine import predict_from_features, write_event_to_db
     from backend.config.settings import get_settings
+
+    from backend.services.inference_engine import models_loaded, load_models
+    if not models_loaded() and not load_models():
+        raise HTTPException(status_code=503, detail="Models unavailable. Train and reload models first.")
 
     result = predict_from_features(
         features=body.features,
@@ -123,7 +128,7 @@ async def start_simulation(body: SimulateStartRequest, _=Depends(get_current_use
 
     settings = get_settings()
     started = sim.start_simulation(
-        db_factory=SessionLocal,
+        db_factory=db_session.SessionLocal,
         alert_threshold=settings.ALERT_THRESHOLD,
         events_per_second=body.events_per_second,
     )
@@ -133,7 +138,7 @@ async def start_simulation(body: SimulateStartRequest, _=Depends(get_current_use
 
 
 @router.post("/simulate/stop")
-def stop_simulation(_=Depends(get_current_user)):
+async def stop_simulation(_=Depends(get_current_user)):
     """Stop the running simulation."""
     from backend.services import simulation_engine as sim
     stopped = sim.stop_simulation()

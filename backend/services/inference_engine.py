@@ -102,17 +102,22 @@ def predict_from_features(
         predicted_label = "BENIGN"
         confidence = 0.5
 
+    # Stage 2 only assigns attack classes to flows flagged by Stage 1.
+    if not is_anom:
+        predicted_label = "BENIGN"
+        # Stage 2 confidence is not meaningful for a Stage 1 inlier.
+        confidence = 0.0
     is_malicious = predicted_label != "BENIGN"
     attack_severity = ATTACK_SEVERITY_MAP.get(predicted_label, 0)
 
     # Estimate attack frequency (rough proxy from feature values)
-    attack_frequency = min(int(features.get("Total Fwd Packets", 5)), 100)
+    attack_frequency = 0  # No observed per-minute attack count is available in a single flow.
 
     # Risk Engine
     risk_result = calculate_risk_score(
         attack_severity=attack_severity,
         model_confidence=confidence if is_malicious else 0.0,
-        anomaly_score=anomaly_score / 100.0,  # normalize back to 0-1
+        anomaly_score=anomaly_score / 50.0 - 1.0,  # convert 0–100 to the engine’s -1–1 scale
         attack_frequency=attack_frequency,
         asset_criticality=asset_criticality,
     )

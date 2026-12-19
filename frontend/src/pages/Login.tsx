@@ -143,11 +143,7 @@ export default function LoginPage() {
 
           <div className="mt-6 pt-5 border-t border-[#262626] text-center text-xs text-[#888888]">
             <p className="text-[#888888] mb-2">Secured with JWT · Rate-limited (5 attempts / 60s)</p>
-            <div className="inline-block p-2.5 rounded-lg bg-[#181818] border border-[#262626] font-mono text-[11px] text-[#F5F5F5]">
-              <span className="text-[#888888] font-sans block mb-1">Demo Credentials:</span>
-              <div><span className="text-[#FF3131]">admin</span> / <span className="text-[#FF3131]">AdminPassword123!</span> (Admin)</div>
-              <div><span className="text-[#FF6B00]">analyst</span> / <span className="text-[#FF6B00]">AnalystPassword123!</span> (Analyst)</div>
-            </div>
+            <p>Use your provisioned SOC account to sign in.</p>
           </div>
         </div>
 

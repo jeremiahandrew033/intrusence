@@ -53,10 +53,7 @@ export default function AlertsPage() {
       setAlerts(res.data.items || res.data);
       setIsDemo(false);
     } catch {
-      let filtered = DEMO_ALERTS;
-      if (status !== 'All') filtered = filtered.filter(a => a.status === status);
-      if (severity !== 'All') filtered = filtered.filter(a => a.severity === severity);
-      setAlerts(filtered);
+      setAlerts([]);
       setIsDemo(true);
     } finally {
       setLoading(false);
@@ -83,7 +80,7 @@ export default function AlertsPage() {
   return (
     <div className="p-8 pb-20 max-w-screen-2xl mx-auto fade-in">
       <PageHeader title="Alerts" subtitle="Security alert management · triage and workflow">
-        {isDemo && <span className="badge badge-demo">◈ DEMO</span>}
+        {isDemo && <span className="badge badge-demo">Backend unavailable</span>}
         <button onClick={fetchAlerts} className="btn btn-ghost btn-sm">
           <RefreshCw size={13} />
           Refresh

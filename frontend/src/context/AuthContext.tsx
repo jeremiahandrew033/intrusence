@@ -28,9 +28,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const storedToken = localStorage.getItem('ainids_token');
     const storedUser = localStorage.getItem('ainids_user');
     if (storedToken && storedUser) {
-      setToken(storedToken);
-      setUser(JSON.parse(storedUser));
-      client.defaults.headers.common['Authorization'] = `Bearer ${storedToken}`;
+      try {
+        setUser(JSON.parse(storedUser));
+        setToken(storedToken);
+        client.defaults.headers.common['Authorization'] = `Bearer ${storedToken}`;
+      } catch {
+        localStorage.removeItem('ainids_token');
+        localStorage.removeItem('ainids_user');
+      }
     }
     setIsLoading(false);
   }, []);
