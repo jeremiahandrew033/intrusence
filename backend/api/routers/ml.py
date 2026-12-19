@@ -31,6 +31,7 @@ class PredictRequest(BaseModel):
 
 
 class SimulateStartRequest(BaseModel):
+    class_mix: Optional[dict[str, float]] = None
     events_per_second: float = Field(default=1.0, ge=0.1, le=10.0)
 
 
@@ -127,11 +128,17 @@ async def start_simulation(body: SimulateStartRequest, _=Depends(get_current_use
             )
 
     settings = get_settings()
-    started = sim.start_simulation(
-        db_factory=db_session.SessionLocal,
-        alert_threshold=settings.ALERT_THRESHOLD,
-        events_per_second=body.events_per_second,
-    )
+    try:
+        started = sim.start_simulation(
+            db_factory=db_session.SessionLocal,
+            alert_threshold=settings.ALERT_THRESHOLD,
+            events_per_second=body.events_per_second,
+            class_mix=body.class_mix,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=503, detail="Generate the demo CSV before replay") from exc
     if not started:
         return {"success": False, "message": "Simulation already running."}
     return {"success": True, "message": f"Simulation started at {body.events_per_second} events/sec."}

@@ -16,16 +16,31 @@ from datetime import datetime, timezone
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent))
 
-logging.basicConfig(
-    level=logging.INFO,
-    format="%(asctime)s | %(levelname)-8s | %(name)s | %(message)s",
-)
 logger = logging.getLogger("ainids.train")
 
 SYNTHETIC_CSV = Path(__file__).resolve().parent.parent.parent / "datasets" / "demo" / "synthetic_cicids2017.csv"
 
 
+def split_indices(labels):
+    """Shared deterministic per-class 80/20 split for training and replay."""
+    import numpy as np
+    rng = np.random.default_rng(42)
+    train_indices, test_indices = [], []
+    for label in np.unique(labels):
+        indices = np.flatnonzero(labels == label)
+        if len(indices) < 2:
+            raise ValueError(f"Class {label!r} needs at least two samples for a holdout split")
+        rng.shuffle(indices)
+        n_test = min(len(indices) - 1, max(1, round(len(indices) * 0.2)))
+        test_indices.extend(indices[:n_test])
+        train_indices.extend(indices[n_test:])
+    train_indices = np.array(train_indices)
+    test_indices = np.array(test_indices)
+    return train_indices, test_indices
+
+
 def main():
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s | %(levelname)-8s | %(name)s | %(message)s")
     parser = argparse.ArgumentParser(description="Train AI-NIDS ML models.")
     parser.add_argument("--csv", type=str, default=None, help="Path to CIC-IDS2017 CSV dataset.")
     parser.add_argument("--classifier", choices=["random-forest", "centroid"], default="random-forest",
@@ -58,18 +73,7 @@ def main():
     # Split within each class before fitting preprocessing or models.
     import numpy as np
     np.random.seed(42)
-    rng = np.random.default_rng(42)
-    train_indices, test_indices = [], []
-    for label in np.unique(y_multiclass):
-        indices = np.flatnonzero(y_multiclass == label)
-        if len(indices) < 2:
-            raise ValueError(f"Class {label!r} needs at least two samples for a holdout split")
-        rng.shuffle(indices)
-        n_test = min(len(indices) - 1, max(1, round(len(indices) * 0.2)))
-        test_indices.extend(indices[:n_test])
-        train_indices.extend(indices[n_test:])
-    train_indices = np.array(train_indices)
-    test_indices = np.array(test_indices)
+    train_indices, test_indices = split_indices(y_multiclass)
     logger.info("Fitting scaler on training data only...")
     scaler = build_scaler(X[train_indices])
     X_train = scaler.transform(X[train_indices])

@@ -146,6 +146,7 @@ def write_event_to_db(
     source_port: Optional[int] = None,
     destination_port: Optional[int] = None,
     alert_threshold: int = 30,
+    session_id: Optional[int] = None,
 ) -> TrafficEvent:
     """
     Persist a prediction result as a TrafficEvent, and create an Alert if risk_score >= threshold.
@@ -168,6 +169,7 @@ def write_event_to_db(
         severity=result["severity"],
         data_source=result.get("data_source", "live"),
         model_version="v1.0",
+        session_id=session_id,
     )
     db.add(event)
     db.flush()  # get event.id before commit
