@@ -40,7 +40,7 @@ class SimulateStartRequest(BaseModel):
 @router.get("/status")
 def get_ml_status(db: Session = Depends(get_db), _=Depends(get_current_user)):
     """Return loaded model status, file presence, and DB metadata."""
-    from backend.services.inference_engine import models_loaded
+    from backend.services.inference_engine import models_loaded, model_load_error
 
     stage1_path = MODELS_DIR / "stage1_isolation_forest.joblib"
     stage2_path = MODELS_DIR / "stage2_random_forest.joblib"
@@ -50,6 +50,7 @@ def get_ml_status(db: Session = Depends(get_db), _=Depends(get_current_user)):
 
     return {
         "models_loaded": models_loaded(),
+        "model_error": model_load_error(),
         "files": {
             "stage1_isolation_forest": stage1_path.exists(),
             "stage2_random_forest": stage2_path.exists(),
@@ -78,7 +79,7 @@ def reload_models(_=Depends(require_admin)):
     """Force reload of ML models from disk."""
     from backend.services.inference_engine import load_models
     ok = load_models()
-    return {"success": ok, "message": "Models loaded." if ok else "Model loading failed. Check the backend integrity logs."}
+    return {"success": ok, "message": "Models loaded." if ok else "Model loading failed; retrain required. Check the backend integrity logs."}
 
 
 @router.post("/predict")
@@ -92,7 +93,7 @@ def predict_single(body: PredictRequest, user=Depends(get_current_user), db: Ses
     if body.data_source == "live" and (user.role != "admin" or not settings.LIVE_INGEST_ENABLED):
         raise HTTPException(status_code=403, detail="Live ingestion requires an admin and LIVE_INGEST_ENABLED=true.")
     if not models_loaded() and not load_models():
-        raise HTTPException(status_code=503, detail="Models unavailable. Train and reload models first.")
+        raise HTTPException(status_code=503, detail="Models unavailable or incompatible; retrain required, then reload models.")
 
     result, timestamp = predict_for_write(db, settings,
         features=body.features,
@@ -128,7 +129,7 @@ async def start_simulation(body: SimulateStartRequest, _=Depends(require_admin))
         if not ok:
             raise HTTPException(
                 status_code=503,
-                detail="ML models not loaded. Run: python -m backend.scripts.train_models"
+                detail="ML models not loaded or incompatible; retrain required: python -m backend.scripts.train_models"
             )
 
     settings = get_settings()

@@ -140,6 +140,41 @@ The Alerts page displays true server-side pagination, occurrence totals, the hig
 
 **Upgrade safety:** During the normal `init_db` startup, two *nullable columns* are added in place if absent: `alerts.last_seen_at` and `alert_audit_log.note`. Existing rows, users, events, alerts and audit entries are preserved. Historical alerts use their original `timestamp` until another matching event arrives. Back up your existing `ainids.db` before upgrading. For other database engines, test the additive schema migration in a staging environment. The development implementation assumes a single backend writer; concurrent multi-process ingestion needs database-level coordination to make deduplication atomic.
 
+## Stage 1: sklearn Isolation Forest upgrade and reproducible comparison
+
+Stage 1 now uses `sklearn.ensemble.IsolationForest` instead of the custom `NumpyIsolationForest`. It still trains **only on benign training flows**, with 100 estimators, a 256-row maximum subsample, contamination 0.05, and deterministic `random_state=42`. The public function names stay `train`, `load_model`, `predict_anomaly_score` and `is_anomaly`. Stage 2 and the endpoint contracts are unchanged.
+
+**0–100 anomaly score:** For the *benign training* flows, compute `raw = -IsolationForest.decision_function(X)`, where higher raw values mean more anomalous. Save the 1st and 99th percentiles of raw in the model bundle as `low` and `high`. For a new flow, use `clip(100 * (raw - low) / (high - low), 0, 100)`. If the training percentiles are identical, use a small symmetric epsilon interval. This mapping is monotonic, has fixed calibration per trained model, and is **not** a probability. `is_anomaly` continues to use sklearn's `predict(X) == -1` threshold; there is no implicit threshold on 0–100 display scores. Because the scale changes from the previous NumPy detector, post-upgrade risk scores are not directly comparable with historical risk scores.
+
+**Model upgrade:** Old saved `stage1_isolation_forest.joblib` bundles cannot load with this code. The backend fails closed, reports **retrain required**, and never silently treats the old artifact as a new sklearn model. Back up the four trusted joblib files and `models/MANIFEST.json` first. Then, with the same dataset CSV and classifier options you previously used:
+
+```powershell
+# Use the project's .venv and stop the running backend before retraining.
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+.\.venv\Scripts\python.exe -m backend.scripts.train_models
+# OR for a custom CSV:
+# .\.venv\Scripts\python.exe -m backend.scripts.train_models --csv .\datasets\your_original.csv
+```
+
+Training writes a new sklearn model, four-file SHA-256 manifest and holdout metrics; it preserves the database and existing users/events (only ML model metadata is updated). The versions are pinned to the user's tested Windows environment: `pandas==3.1.2`, `numpy==2.5.5`, `scikit-learn==1.10.0`, `joblib==1.6.0`.
+
+**Before vs. after Stage 1 metrics on the *same* holdout:** This dedicated benchmark trains the archived original NumPy detector in memory and the new sklearn detector in a temporary directory. It does **not** replace any production models or change the database.
+
+```powershell
+.\.venv\Scripts\python.exe -m backend.scripts.compare_stage1
+# For a custom labelled dataset:
+# .\.venv\Scripts\python.exe -m backend.scripts.compare_stage1 --csv .\datasets\your_original.csv
+```
+
+It prints both models' precision, recall and F1 (plus deltas) using the same train/test split and preprocessing. Because the synthetic generator is not real traffic, these scores describe only the selected dataset. Without executing this benchmark on the actual dataset, numerical before/after results must not be invented. `train_models` also records prior `models/metrics.json` Stage 1 numbers alongside the new ones when available, but those historical metrics are **not** a validated paired experiment unless their dataset and split match.
+
+New API regression tests use temporary SQLite databases and temporary model artifacts. They cover event filters/pagination, analytics empty/populated states, event and alert CSV exports, dashboard statistics, and the genuine two-model inference path, as well as legacy-model rejection and score calibration:
+
+```powershell
+.\.venv\Scripts\python.exe -m pytest -q
+.\.venv\Scripts\python.exe -m pytest tests/api/test_data_endpoints.py tests/test_stage1_sklearn.py -q
+```
+
 ## Verification
 
 Run `python -m pytest` from the root and `npm run build` from `frontend`. The alert workflow regression suite is `python -m pytest tests/test_alert_workflow.py -q`.

@@ -11,10 +11,10 @@ bcrypt==4.2.0
 python-multipart==0.0.12
 
 # ML (used from Stage 3 onward)
-pandas
-numpy
-scikit-learn
-joblib
+pandas==3.1.2
+numpy==2.5.5
+scikit-learn==1.10.0
+joblib==1.6.0
 # xgboost==2.1.1        # optional — uncomment if needed
 
 # Network (used from Stage 6 / Phase 2)

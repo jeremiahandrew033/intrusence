@@ -1,14 +1,27 @@
-"""
-Stage 1 — Isolation Forest Anomaly Detector (pure numpy, no sklearn required).
+"""Stage 1 — scikit-learn Isolation Forest trained exclusively on benign flows.
 
-Trained on benign traffic only (unsupervised).
-Outputs a continuous anomaly score in [0, 100] where higher = more anomalous.
+Public API preserved: train, load_model, predict_anomaly_score, is_anomaly.
+
+Score calibration:
+  raw = -estimator.decision_function(X), so larger means more anomalous.
+  low/high = 1st/99th percentiles of raw on the BENIGN training flows.
+  score = clip(100 * (raw - low)/(high-low), 0, 100).
+This is monotone, deterministic with random_state=42, and anchored to benign
+training scores; it is NOT an estimated probability of attack. Values outside
+the benign calibration band saturate at 0/100. The detector's -1/1 predictions
+remain governed by the estimator's contamination threshold (5%), independent
+of the visualization score.
+
+Old NumpyIsolationForest joblib bundles are incompatible: retraining is required.
 """
 
 import logging
-import numpy as np
 from pathlib import Path
+
 import joblib
+import numpy as np
+from sklearn.ensemble import IsolationForest
+
 from backend.services.model_integrity import load_verified
 
 logger = logging.getLogger("intrusence.ml.stage1")
@@ -16,165 +29,131 @@ logger = logging.getLogger("intrusence.ml.stage1")
 MODELS_DIR = Path(__file__).resolve().parent.parent.parent / "models"
 MODEL_PATH = MODELS_DIR / "stage1_isolation_forest.joblib"
 
-# Expected average path length in a random tree
-def _c(n: int) -> float:
-    if n <= 1:
-        return 0.0
-    if n == 2:
-        return 1.0
-    h = np.log(n - 1) + 0.5772156649  # Euler-Mascheroni
-    return 2.0 * h - 2.0 * (n - 1) / n
+FORMAT_VERSION = "sklearn-isolation-forest-v1"
+CONTAMINATION = 0.05
+CALIBRATION_LOW_PERCENTILE = 1
+CALIBRATION_HIGH_PERCENTILE = 99
+RETRAIN_MESSAGE = (
+    "Stage 1 model incompatible or unverified: retrain required. "
+    "Back up models/, then run: python -m backend.scripts.train_models"
+)
 
 
-class _ITree:
-    """A single isolation tree node (numpy only)."""
-    __slots__ = ["left", "right", "split_feature", "split_value", "size", "is_leaf"]
-
-    def __init__(self):
-        self.left = self.right = None
-        self.split_feature = self.split_value = None
-        self.size = 0
-        self.is_leaf = False
-
-
-def _build_tree(X: np.ndarray, max_depth: int, depth: int = 0) -> _ITree:
-    node = _ITree()
-    node.size = len(X)
-    if depth >= max_depth or len(X) <= 1:
-        node.is_leaf = True
-        return node
-    # Random feature + random split between min and max
-    varying = np.flatnonzero(np.max(X, axis=0) > np.min(X, axis=0))
-    if not len(varying):
-        node.is_leaf = True
-        return node
-    feat = int(np.random.choice(varying))
-    col = X[:, feat]
-    lo, hi = col.min(), col.max()
-    split = np.random.uniform(lo, hi)
-    node.split_feature = feat
-    node.split_value = split
-    left_mask = col < split
-    node.left = _build_tree(X[left_mask], max_depth, depth + 1)
-    node.right = _build_tree(X[~left_mask], max_depth, depth + 1)
-    return node
+def validate_model(model) -> dict:
+    """Validate persisted Stage 1 bundle before any inference."""
+    if not isinstance(model, dict) or model.get("format") != FORMAT_VERSION:
+        raise ValueError(RETRAIN_MESSAGE)
+    estimator = model.get("estimator")
+    if not isinstance(estimator, IsolationForest) or not hasattr(estimator, "offset_"):
+        raise ValueError(RETRAIN_MESSAGE)
+    try:
+        low = float(model["calibration_low"])
+        high = float(model["calibration_high"])
+    except (KeyError, ValueError, TypeError):
+        raise ValueError(RETRAIN_MESSAGE) from None
+    if not np.isfinite(low) or not np.isfinite(high) or high <= low:
+        raise ValueError(RETRAIN_MESSAGE)
+    return model
 
 
-def _path_length(x: np.ndarray, node: _ITree, depth: int) -> float:
-    if node.is_leaf:
-        return depth + _c(node.size)
-    if x[node.split_feature] < node.split_value:
-        return _path_length(x, node.left, depth + 1)
-    return _path_length(x, node.right, depth + 1)
-
-
-class NumpyIsolationForest:
-    """Pure numpy Isolation Forest."""
-
-    def __init__(self, n_estimators: int = 100, max_samples: int = 256, contamination: float = 0.05):
-        self.n_estimators = n_estimators
-        self.max_samples = max_samples
-        self.contamination = contamination
-        self.trees: list[_ITree] = []
-        self.max_depth = int(np.ceil(np.log2(max_samples)))
-        self._threshold = 0.5  # anomaly score threshold (set after fit)
-        self.sample_size_ = max_samples
-
-    def fit(self, X: np.ndarray) -> "NumpyIsolationForest":
-        if len(X) < 2:
-            raise ValueError("At least two benign samples are required")
-        n = min(self.max_samples, len(X))
-        self.sample_size_ = n
-        self.trees = []
-        for _ in range(self.n_estimators):
-            idx = np.random.choice(len(X), n, replace=False)
-            self.trees.append(_build_tree(X[idx], self.max_depth))
-        # Calibrate threshold using contamination
-        scores = self._raw_scores(X)
-        self._threshold = np.percentile(scores, (1 - self.contamination) * 100)
-        return self
-
-    def _raw_scores(self, X: np.ndarray) -> np.ndarray:
-        # Use the training subsample size for every prediction batch.
-        c_n = _c(getattr(self, "sample_size_", self.max_samples))
-        scores = np.zeros(len(X))
-        for i, x in enumerate(X):
-            avg_path = np.mean([_path_length(x, t, 0) for t in self.trees])
-            scores[i] = 2 ** (-avg_path / c_n) if c_n > 0 else 0.5
-        return scores  # higher = more anomalous
-
-    def decision_function(self, X: np.ndarray) -> np.ndarray:
-        """Returns score where higher = MORE NORMAL (sklearn-compatible convention)."""
-        return self._threshold - self._raw_scores(X)
-
-    def predict(self, X: np.ndarray) -> np.ndarray:
-        """Returns 1 = inlier (normal), -1 = outlier (anomaly)."""
-        scores = self._raw_scores(X)
-        return np.where(scores > self._threshold, -1, 1)
-
-
-def train(X_train: np.ndarray, y_binary: np.ndarray, X_eval=None, y_eval=None) -> dict:
-    """
-    Train Isolation Forest on benign samples only.
-    Args:
-        X_train: feature matrix (all classes)
-        y_binary: 0 = benign, 1 = malicious
-    Returns:
-        metrics dict
-    """
-    MODELS_DIR.mkdir(parents=True, exist_ok=True)
-
-    X_benign = X_train[y_binary == 0]
-    logger.info(f"Stage 1: training IF on {len(X_benign)} benign samples (pure numpy)...")
-
-    model = NumpyIsolationForest(
-        n_estimators=100,
-        max_samples=min(256, len(X_benign)),
-        contamination=0.05,
-    )
-    model.fit(X_benign)
-
-    # Evaluate
-    X_eval = X_train if X_eval is None else X_eval
-    y_binary = y_binary if y_eval is None else y_eval
-    preds = model.predict(X_eval)
-    pred_binary = np.where(preds == -1, 1, 0)
-
-    tp = int(np.sum((pred_binary == 1) & (y_binary == 1)))
-    fp = int(np.sum((pred_binary == 1) & (y_binary == 0)))
-    fn = int(np.sum((pred_binary == 0) & (y_binary == 1)))
-    precision = tp / (tp + fp) if (tp + fp) > 0 else 0.0
-    recall = tp / (tp + fn) if (tp + fn) > 0 else 0.0
-    f1 = 2 * precision * recall / (precision + recall) if (precision + recall) > 0 else 0.0
-
-    metrics = {
+def _binary_metrics(pred_binary, truth) -> dict:
+    tp = int(np.sum((pred_binary == 1) & (truth == 1)))
+    fp = int(np.sum((pred_binary == 1) & (truth == 0)))
+    fn = int(np.sum((pred_binary == 0) & (truth == 1)))
+    precision = tp / (tp + fp) if tp + fp else 0.0
+    recall = tp / (tp + fn) if tp + fn else 0.0
+    f1 = 2 * precision * recall / (precision + recall) if precision + recall else 0.0
+    return {
         "precision_anomaly": round(precision, 4),
         "recall_anomaly": round(recall, 4),
         "f1_anomaly": round(f1, 4),
-        "contamination": 0.05,
-        "n_estimators": 100,
-        "training_samples": len(X_benign),
-        "evaluation_samples": len(X_eval),
     }
 
+
+def train(X_train: np.ndarray, y_binary: np.ndarray, X_eval=None, y_eval=None) -> dict:
+    """Fit solely on benign samples; evaluate labels on a held-out split."""
+    X_train = np.asarray(X_train, dtype=float)
+    y_binary = np.asarray(y_binary)
+    if X_train.ndim != 2 or not len(X_train) or len(X_train) != len(y_binary):
+        raise ValueError("Training features and labels must be nonempty and aligned")
+    if (X_eval is None) != (y_eval is None):
+        raise ValueError("Both evaluation features and labels are required")
+
+    benign = X_train[y_binary == 0]
+    if len(benign) < 2:
+        raise ValueError("At least two benign training rows are required")
+
+    estimator = IsolationForest(
+        n_estimators=100,
+        max_samples=min(256, len(benign)),
+        contamination=CONTAMINATION,
+        random_state=42,
+        n_jobs=2,
+    )
+    logger.info("Stage 1: fitting sklearn IsolationForest on %s benign flows", len(benign))
+    estimator.fit(benign)
+
+    # Negative sklearn decision_function is monotonically increasing in anomaly.
+    benign_raw = -estimator.decision_function(benign)
+    low, high = np.percentile(benign_raw, [CALIBRATION_LOW_PERCENTILE, CALIBRATION_HIGH_PERCENTILE])
+    # Degenerate training distributions have no percentile range. Use a fixed
+    # small positive span around the observed score to avoid division by zero.
+    if not high > low:
+        low = float(benign_raw[0] - 1e-6)
+        high = float(benign_raw[0] + 1e-6)
+
+    model = {
+        "format": FORMAT_VERSION,
+        "estimator": estimator,
+        "calibration_low": float(low),
+        "calibration_high": float(high),
+        "calibration_percentiles": [CALIBRATION_LOW_PERCENTILE, CALIBRATION_HIGH_PERCENTILE],
+    }
+
+    evaluation_X = X_train if X_eval is None else np.asarray(X_eval, dtype=float)
+    evaluation_y = y_binary if y_eval is None else np.asarray(y_eval)
+    if evaluation_X.ndim != 2 or len(evaluation_X) != len(evaluation_y):
+        raise ValueError("Evaluation features and labels must be aligned")
+    predictions = is_anomaly(model, evaluation_X).astype(int)
+    metrics = {
+        **_binary_metrics(predictions, evaluation_y),
+        "algorithm": "sklearn.ensemble.IsolationForest",
+        "calibration": "benign decision_function (negative), p1-p99 min/max clipped",
+        "contamination": CONTAMINATION,
+        "n_estimators": estimator.n_estimators,
+        "training_samples": len(benign),
+        "evaluation_samples": len(evaluation_X),
+    }
+
+    MODELS_DIR.mkdir(parents=True, exist_ok=True)
     joblib.dump(model, MODEL_PATH)
-    logger.info(f"Stage 1 saved → {MODEL_PATH} | Precision={precision:.3f} Recall={recall:.3f}")
+    logger.info("Stage 1 saved: %s; precision=%s recall=%s F1=%s",
+                MODEL_PATH, metrics["precision_anomaly"], metrics["recall_anomaly"], metrics["f1_anomaly"])
     return metrics
 
 
-def load_model() -> "NumpyIsolationForest | None":
-    if MODEL_PATH.exists():
-        return load_verified(MODEL_PATH)[0]
-    logger.warning("Stage 1 model not found. Run train_models.py first.")
-    return None
+def load_model() -> dict | None:
+    """Load a verified sklearn bundle, or return None with a retrain hint."""
+    if not MODEL_PATH.is_file():
+        logger.error(RETRAIN_MESSAGE)
+        return None
+    try:
+        return validate_model(load_verified(MODEL_PATH)[0])
+    except Exception as exc:
+        logger.error("%s (%s)", RETRAIN_MESSAGE, type(exc).__name__)
+        return None
 
 
-def predict_anomaly_score(model: "NumpyIsolationForest", X: np.ndarray) -> np.ndarray:
-    """Return anomaly score in [0, 100] (100 = most anomalous)."""
-    raw = model._raw_scores(X)  # higher raw = more anomalous
-    normalized = np.clip(raw * 100, 0, 100)
-    return normalized.astype(float)
+def predict_anomaly_score(model: dict, X: np.ndarray) -> np.ndarray:
+    """Return calibrated anomaly score [0,100]; larger = more anomalous."""
+    model = validate_model(model)
+    raw = -model["estimator"].decision_function(X)
+    low = model["calibration_low"]
+    high = model["calibration_high"]
+    return np.clip(100.0 * (raw - low) / (high - low), 0.0, 100.0).astype(float)
 
 
-def is_anomaly(model: "NumpyIsolationForest", X: np.ndarray) -> np.ndarray:
-    return model.predict(X) == -1
+def is_anomaly(model: dict, X: np.ndarray) -> np.ndarray:
+    """Return booleans from sklearn's fitted contamination threshold."""
+    model = validate_model(model)
+    return model["estimator"].predict(X) == -1

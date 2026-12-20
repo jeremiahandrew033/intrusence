@@ -60,6 +60,24 @@ def main():
         df_raw.to_csv(csv_path, index=False)
         logger.info(f"Synthetic dataset saved → {csv_path}")
 
+    # Preserve previous Stage 1 holdout metrics before retraining overwrites
+    # models/metrics.json. These are a historical reference, not a paired
+    # experiment unless the old run used identical CSV, split and settings.
+    import json
+    prior_metrics_path = Path(__file__).resolve().parent.parent.parent / "models" / "metrics.json"
+    baseline_stage1 = None
+    if prior_metrics_path.is_file():
+        try:
+            saved_report = json.loads(prior_metrics_path.read_text(encoding="utf-8"))
+            prior = saved_report.get("stage1", {})
+            if all(key in prior for key in ("precision_anomaly", "recall_anomaly", "f1_anomaly")):
+                baseline_stage1 = {
+                    key: prior[key] for key in
+                    ("precision_anomaly", "recall_anomaly", "f1_anomaly")
+                }
+        except (ValueError, OSError, TypeError):
+            logger.warning("Unable to read prior Stage 1 metrics; proceeding without baseline.")
+
     # ── Load & preprocess ────────────────────────────────────────────────────
     from backend.services.ml_pipeline import (
         load_dataset, get_X_y, build_scaler, save_scaler, FEATURE_COLS
@@ -110,6 +128,16 @@ def main():
     report = {
         "split": {"method": "stratified", "seed": 42, "test_fraction": 0.2},
         "stage1": s1_metrics, "stage2": s2_metrics,
+        "stage1_comparison": {
+            "before": baseline_stage1,
+            "after": {key: s1_metrics[key] for key in
+                      ("precision_anomaly", "recall_anomaly", "f1_anomaly")},
+            "before_source": "previous models/metrics.json" if baseline_stage1 else None,
+            "same_holdout_verified": False,
+            "note": ("Historical before metrics are not independently paired to "
+                     "the exact same dataset and holdout. Compare only if you "
+                     "used the original CSV and deterministic split.")
+        },
         "stage1_anomalies_flagged": int(s1.is_anomaly(stage1, X_test).sum()),
         "pipeline": classification_metrics(y_multiclass[test_indices], labels, sorted(set(y_multiclass))),
     }
@@ -171,6 +199,15 @@ def main():
     logger.info("  Stage 1 F1: %s", s1_metrics.get("f1_anomaly"))
     logger.info(f"  Stage 2 Accuracy: {s2_metrics.get('accuracy', 'N/A')}")
     logger.info(f"  Stage 2 Macro F1: {s2_metrics.get('macro_f1', 'N/A')}")
+    if baseline_stage1:
+        logger.info("Previous Stage 1 holdout (stored historical metrics): P=%s R=%s F1=%s",
+                    baseline_stage1["precision_anomaly"], baseline_stage1["recall_anomaly"],
+                    baseline_stage1["f1_anomaly"])
+    else:
+        logger.info("Previous Stage 1 metrics unavailable; no baseline will be invented.")
+    logger.info("New sklearn Stage 1 holdout: P=%s R=%s F1=%s",
+                s1_metrics["precision_anomaly"], s1_metrics["recall_anomaly"],
+                s1_metrics["f1_anomaly"])
     logger.info("Models saved to: models/")
 
 

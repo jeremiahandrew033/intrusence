@@ -29,11 +29,12 @@ logger = logging.getLogger("intrusence.inference")
 _model_lock = RLock()
 _bundle = None
 _models_loaded = False
+_model_error = None
 
 
 def load_models() -> bool:
     """Publish only a complete, verified bundle, clearing stale state on failure."""
-    global _bundle, _models_loaded
+    global _bundle, _models_loaded, _model_error
     from backend.services import ml_pipeline, stage1_isolation_forest as s1, stage2_random_forest as s2
 
     with _model_lock:
@@ -41,18 +42,26 @@ def load_models() -> bool:
             _bundle = load_verified(s1.MODEL_PATH, s2.MODEL_PATH, s2.ENCODER_PATH, ml_pipeline.SCALER_PATH)
             if any(item is None for item in _bundle):
                 raise ValueError("Incomplete model bundle")
+            # Old NumpyIsolationForest artifacts do not have this versioned format.
+            s1.validate_model(_bundle[0])
         except Exception as exc:
             _bundle = None
             _models_loaded = False
-            logger.error("Model integrity or load failure: %s", exc)
+            _model_error = s1.RETRAIN_MESSAGE
+            logger.error("Model integrity or load failure: %s; %s", type(exc).__name__, _model_error)
             return False
         _models_loaded = True
+        _model_error = None
         logger.info("Both ML models and preprocessing artifacts verified and loaded.")
         return True
 
 
 def models_loaded() -> bool:
     return _models_loaded
+
+
+def model_load_error() -> str | None:
+    return _model_error
 
 
 def predict_for_write(db, settings, **inputs):

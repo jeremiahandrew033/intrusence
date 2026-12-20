@@ -137,8 +137,10 @@ def test_integrity_before_deserialization(tmp_path, monkeypatch, caplog, index):
         monkeypatch.setattr(module, attr, path)
         joblib.dump({"fixture": path.name}, path)
         paths.append(path)
-    for key in ("_bundle", "_models_loaded"):
+    for key in ("_bundle", "_models_loaded", "_model_error"):
         monkeypatch.setattr(inference, key, getattr(inference, key))
+    # This regression checks manifest verification, not estimator compatibility.
+    monkeypatch.setattr(stage1, "validate_model", lambda model: model)
     assert not inference.load_models()
     assert "Missing models/MANIFEST.json" in caplog.text
     model_integrity.write_manifest(tmp_path)
