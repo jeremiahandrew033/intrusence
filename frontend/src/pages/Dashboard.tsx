@@ -9,6 +9,7 @@ import {
   Database, Radio, Cpu
 } from 'lucide-react';
 import client from '../api/client';
+import SimulationControls from '../components/SimulationControls';
 import {
   SeverityBadge, DataSourceBadge, RiskScore,
   getThreatColor, CHART_TOOLTIP_STYLE, Spinner, PageHeader
@@ -222,6 +223,13 @@ export default function Dashboard() {
           Synthetic demo traffic
         </div>
       )}
+
+      {stats.totalTraffic === 0 && (
+        <p role="status" className="mb-5 rounded-xl border border-[#262626] bg-[#111111] px-4 py-3 text-sm text-[#F5F5F5]">
+          No data yet. An administrator can start the simulation below.
+        </p>
+      )}
+      <SimulationControls onUpdate={fetchData} />
 
       {/* ── Row 1: Stats + Gauge ────────────────────────────────────── */}
       <div className="grid grid-cols-1 lg:grid-cols-5 gap-5 mb-6">
