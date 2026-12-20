@@ -31,6 +31,7 @@ class Settings(BaseSettings):
     FREQUENCY_WINDOW_SECONDS: PositiveInt = 60
     FREQUENCY_CAP: PositiveInt = 20
     ALERT_THRESHOLD: int = 30  # risk score 0-100
+    ALERT_DEDUP_WINDOW_SECONDS: PositiveInt = 300
 
     # ---- Response ----
     RESPONSE_MODE: str = "dry-run"  # "dry-run" | "enabled"

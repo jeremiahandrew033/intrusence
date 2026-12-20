@@ -115,6 +115,7 @@ async def _run_simulation(db_factory, alert_threshold: int, events_per_second: f
                     session_id=session_id,
                     destination_port=int(features.get("Destination Port", 80)),
                     alert_threshold=alert_threshold,
+                    alert_dedup_window_seconds=settings.ALERT_DEDUP_WINDOW_SECONDS,
                 )
 
             # Update stats

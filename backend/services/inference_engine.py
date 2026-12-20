@@ -21,6 +21,7 @@ from backend.services.ml_pipeline import (
 from backend.services.risk_engine import calculate_risk_score, severity_band
 from backend.services.frequency import attack_frequency as count_attacks
 from backend.db.models import TrafficEvent, Alert
+from backend.services.alert_service import upsert_alert_for_event
 
 logger = logging.getLogger("intrusence.inference")
 
@@ -134,6 +135,7 @@ def write_event_to_db(
     source_port: Optional[int] = None,
     destination_port: Optional[int] = None,
     alert_threshold: int = 30,
+    alert_dedup_window_seconds: int = 300,
     session_id: Optional[int] = None,
     timestamp: Optional[datetime] = None,
 ) -> TrafficEvent:
@@ -164,29 +166,13 @@ def write_event_to_db(
     db.add(event)
     db.flush()  # get event.id before commit
 
-    # Create alert for high-risk events
-    if result["risk_score"] >= alert_threshold and result["prediction"] == "MALICIOUS":
-        severity = result["severity"]
-        description = (
-            f"{result.get('attack_type', 'Unknown')} detected from {result.get('source_ip', 'unknown')} "
-            f"with {result['confidence']*100:.1f}% confidence. "
-            f"Anomaly score: {result['anomaly_score']:.1f}/100. "
-            f"Risk score: {result['risk_score']}/100."
+    # Always aggregate malicious repeats of an already-open alert.
+    # The threshold applies only when creating a fresh alert.
+    if result["prediction"] == "MALICIOUS":
+        upsert_alert_for_event(
+            db=db, event=event, threshold=alert_threshold,
+            window_seconds=alert_dedup_window_seconds,
         )
-        alert = Alert(
-            event_id=event.id,
-            timestamp=event.timestamp,
-            source_ip=event.source_ip,
-            destination_ip=event.destination_ip,
-            protocol=event.protocol,
-            attack_type=event.attack_type,
-            severity=severity,
-            confidence=event.confidence,
-            risk_score=event.risk_score,
-            description=description,
-            status="NEW",
-        )
-        db.add(alert)
 
     db.commit()
     return event

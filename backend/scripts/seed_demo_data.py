@@ -114,22 +114,15 @@ def seed_data():
     db.add_all(events)
     db.commit()
     
-    # Create Alerts for the malicious events
-    malicious = db.query(TrafficEvent).filter(TrafficEvent.prediction == "MALICIOUS").all()
-    for m in malicious:
-        alert = Alert(
-            event_id=m.id,
-            timestamp=m.timestamp,
-            source_ip=m.source_ip,
-            destination_ip=m.destination_ip,
-            attack_type=m.attack_type,
-            severity=m.severity,
-            confidence=m.confidence,
-            risk_score=m.risk_score,
-            status="NEW"
-        )
-        db.add(alert)
-    
+    # Reuse the normal deduplication path for seeded malicious history.
+    from backend.services.alert_service import upsert_alert_for_event
+    malicious = (db.query(TrafficEvent)
+                 .filter(TrafficEvent.prediction == "MALICIOUS")
+                 .order_by(TrafficEvent.timestamp, TrafficEvent.id).all())
+    for event in malicious:
+        upsert_alert_for_event(db, event, threshold=settings.ALERT_THRESHOLD,
+                               window_seconds=settings.ALERT_DEDUP_WINDOW_SECONDS)
+
     db.commit()
     db.close()
     print("Database seeded successfully.")

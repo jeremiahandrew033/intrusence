@@ -53,6 +53,15 @@ def init_db(database_url: str) -> None:
         columns = inspect(conn).get_columns("traffic_events")
         if not any(c["name"] == "is_anomaly" for c in columns):
             conn.exec_driver_sql("ALTER TABLE traffic_events ADD COLUMN is_anomaly BOOLEAN")
+        # Add nullable fields in place; never recreate the user's existing database.
+        inspector = inspect(conn)
+        alert_columns = {c["name"] for c in inspector.get_columns("alerts")}
+        if "last_seen_at" not in alert_columns:
+            column_type = "TIMESTAMP WITH TIME ZONE" if engine.dialect.name == "postgresql" else "DATETIME"
+            conn.exec_driver_sql(f"ALTER TABLE alerts ADD COLUMN last_seen_at {column_type}")
+        audit_columns = {c["name"] for c in inspector.get_columns("alert_audit_log")}
+        if "note" not in audit_columns:
+            conn.exec_driver_sql("ALTER TABLE alert_audit_log ADD COLUMN note TEXT")
 
 
 def get_db() -> Generator[Session, None, None]:

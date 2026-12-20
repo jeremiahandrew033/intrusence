@@ -109,6 +109,7 @@ class Alert(Base):
     description = Column(Text, nullable=True)
     status = Column(String(20), default="NEW", nullable=False, index=True)
     occurrence_count = Column(Integer, default=1)
+    last_seen_at = Column(UTCDateTime, nullable=True)  # most recent matching malicious flow
     updated_by = Column(String(100), nullable=True)
     updated_at = Column(UTCDateTime, default=utcnow, onupdate=utcnow)
 
@@ -124,6 +125,7 @@ class AlertAuditLog(Base):
     user_id = Column(Integer, ForeignKey("users.id"), nullable=True)
     old_status = Column(String(20), nullable=False)
     new_status = Column(String(20), nullable=False)
+    note = Column(Text, nullable=True)
     timestamp = Column(UTCDateTime, default=utcnow, nullable=False)
 
     alert = relationship("Alert", back_populates="audit_logs")

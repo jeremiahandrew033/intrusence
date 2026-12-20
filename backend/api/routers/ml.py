@@ -108,6 +108,7 @@ def predict_single(body: PredictRequest, user=Depends(get_current_user), db: Ses
         result=result,
         timestamp=timestamp,
         alert_threshold=settings.ALERT_THRESHOLD,
+        alert_dedup_window_seconds=settings.ALERT_DEDUP_WINDOW_SECONDS,
     )
 
     return {**result, "event_id": event.id}

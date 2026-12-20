@@ -120,9 +120,29 @@ The weights and minimum scores for each band come from backend/config/risk_confi
 
 POST /api/ml/predict and GET /api/events return risk_score alongside risk_components. Each component contains raw, normalized, weight and contribution. Historical rows retain their original flat values or null. SQLite accepts fractional scores in existing integer-affinity columns. For an existing PostgreSQL deployment migrate both traffic_events.risk_score and alerts.risk_score to double precision before upgrading.
 
+## Alert deduplication and triage
+
+When a **MALICIOUS** event is written, Intrusence searches for the most recent open alert (status `NEW` or `INVESTIGATING`) with the **same source IP and attack type** and an occurrence within `ALERT_DEDUP_WINDOW_SECONDS` (default **300 seconds**). An existing match gains one `occurrence_count`, its `last_seen_at` moves forward, and its risk/severity escalate only when higher. The representative `event_id` points to the higher-impact event so the detail view can display its risk components. A repeat below `ALERT_THRESHOLD` still increases an existing alert; a *new* alert requires the risk threshold. An event without a source IP is never deduplicated. Closed alerts (`RESOLVED`, `FALSE_POSITIVE`) are not reopened.
+
+```env
+ALERT_DEDUP_WINDOW_SECONDS=300
+```
+
+Set the variable in your private `.env` if a different window is needed; restart the backend to reload settings. The dedup window is measured from the **last malicious occurrence**, not from the time an analyst updated the alert status. Events themselves remain in `traffic_events`; only the associated alert record is reused.
+
+Alert endpoints (all require authentication):
+
+- `GET /api/alerts?page=1&page_size=10&status=NEW&severity=HIGH`: returns `{items, total, page, page_size, pages}`; page size may be 1–100 and filters are optional.
+- `GET /api/alerts/{id}`: returns `{alert, event, risk_components, audit_history}`, including every status or note entry with its author username and timestamp.
+- `PATCH /api/alerts/{id}/status` with `{"status":"INVESTIGATING","note":"Reviewing source IP"}`: saves a status-change audit entry. A note with unchanged status also creates an audit entry; an empty unchanged-status request does not.
+
+The Alerts page displays true server-side pagination, occurrence totals, the highest-impact event's risk breakdown and a chronological audit timeline. Failed updates remain errors; the frontend does not invent local results.
+
+**Upgrade safety:** During the normal `init_db` startup, two *nullable columns* are added in place if absent: `alerts.last_seen_at` and `alert_audit_log.note`. Existing rows, users, events, alerts and audit entries are preserved. Historical alerts use their original `timestamp` until another matching event arrives. Back up your existing `ainids.db` before upgrading. For other database engines, test the additive schema migration in a staging environment. The development implementation assumes a single backend writer; concurrent multi-process ingestion needs database-level coordination to make deduplication atomic.
+
 ## Verification
 
-Run `python -m pytest` from the root and `npm run build` from `frontend`.
+Run `python -m pytest` from the root and `npm run build` from `frontend`. The alert workflow regression suite is `python -m pytest tests/test_alert_workflow.py -q`.
 
 ## Deployment notes
 
