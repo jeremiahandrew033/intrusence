@@ -48,22 +48,23 @@ def paired_comparison(X_train, y_train, X_test, y_test):
         with tempfile.TemporaryDirectory(prefix="intrusence-stage1-compare-") as folder:
             stage1.MODELS_DIR = Path(folder)
             stage1.MODEL_PATH = Path(folder) / "stage1_isolation_forest.joblib"
-            after = stage1.train(X_train, y_train, X_test, y_test)
+            stage1.train(X_train, y_train, X_test, y_test)
+            # Load only the trusted artifact created in this disposable directory.
+            from backend.services.model_integrity import write_manifest
+            write_manifest(Path(folder))
+            model = stage1.load_model()
+            if model is None:
+                raise RuntimeError("Newly trained Stage 1 model could not be verified")
+            after_counts = metrics(stage1.is_anomaly(model, X_test).astype(int))
     finally:
         stage1.MODELS_DIR, stage1.MODEL_PATH = prior_dir, prior_path
 
     before = metrics(legacy_predicted)
     return {
         "before": before,
-        "after": {
-            "precision": after["precision_anomaly"],
-            "recall": after["recall_anomaly"],
-            "f1": after["f1_anomaly"],
-        },
+        "after": after_counts,
         "delta": {
-            key: round(after[{"precision": "precision_anomaly",
-                              "recall": "recall_anomaly",
-                              "f1": "f1_anomaly"}[key]] - before[key], 4)
+            key: round(after_counts[key] - before[key], 4)
             for key in ("precision", "recall", "f1")
         },
         "holdout_samples": len(X_test),
