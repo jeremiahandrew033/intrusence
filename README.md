@@ -47,6 +47,65 @@ Open http://127.0.0.1:5173 and sign in using the account created above. Both loc
 
 The default SQLite filename stays ainids.db so existing users keep their accounts and events. Startup adds a nullable anomaly flag. Historical flows without a recorded flag are excluded from the Isolation Forest count.
 
+## Run on Windows
+
+Use **Windows PowerShell 5.1 or PowerShell 7**, Python 3.12, Node.js 22.12+ and a checkout containing the `scripts` directory. Run the scripts from the repository root or invoke them by full path.
+
+First-time prerequisites (do not overwrite an existing `.env` or database):
+
+```powershell
+Set-Location D:\Intrusence-Fixed
+# Only if you have NOT already created a virtual environment:
+py -3.12 -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+
+# Only if .env does not exist:
+Copy-Item .env.example .env
+# Edit .env: SECRET_KEY must be a random value of at least 32 characters.
+# Generate a secret without exposing it to Git:
+.\.venv\Scripts\python.exe -c "import secrets; print(secrets.token_urlsafe(64))"
+
+Set-Location frontend
+npm ci
+Set-Location ..
+```
+
+**Preserve `ainids.db`, `.env`, `models/` and any model backups.** The scripts never delete, reset, or recreate an existing database. `start.ps1` refuses to run when its configured SQLite file is missing, so it cannot accidentally create a fresh empty database in the wrong working directory. To initialize a *brand-new installation* intentionally, follow **Local setup** above before using `start.ps1`. If your `DATABASE_URL` points to an external database, the scripts use a read-only query for the user/admin count and will not create its schema.
+
+```powershell
+# Start both servers in the background:
+.\scripts\start.ps1
+
+# Check ports, backend health, DB/user counts, model status and recent logs:
+.\scripts\check.ps1
+# No model-status authentication prompt:
+.\scripts\check.ps1 -NoLogin
+
+# Stop only tracked processes launched by start.ps1:
+.\scripts\stop.ps1
+```
+
+`start.ps1` checks the virtual environment, `.env` / `SECRET_KEY`, Node/Vite dependencies, existing database and admin count. It verifies all four model artifacts against `models/MANIFEST.json`; if they are missing or inconsistent, it offers **optional** training. Training overwrites model artifacts, so keep backups and use the correct training dataset/options. If no administrator exists, it offers the existing interactive `python -m backend.scripts.create_admin` command. Use `-NonInteractive` to fail without interactive prompts. The backend binds only to `127.0.0.1:8000` and Vite to `127.0.0.1:5173`. The script refuses to take over an occupied port, waits up to 30 seconds for both HTTP endpoints, and reports errors without killing unrelated processes.
+
+Process IDs **and process creation timestamps** are saved to `logs/backend.pid` and `logs/frontend.pid`. `stop.ps1` only stops the exact processes matching those files, and refuses to stop a reused/stale PID. Logs are written to `logs/backend.log` (Python/Uvicorn error/log stream) and `logs/frontend.log` (Vite output); supplementary streams are in `logs/backend.stdout.log` and `logs/frontend.stderr.log`. `check.ps1` shows the last 20 lines of each. The Python and Node processes are started directly (not as recursive development watchers), so stopping their recorded PIDs is sufficient. You can launch `start.ps1` again after `stop.ps1`.
+
+If running PowerShell scripts is blocked by execution policy, change the **current terminal process only** (not machine-wide policy):
+
+```powershell
+Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass
+.\scripts\start.ps1
+```
+
+If Windows cannot find Python or Node.js, install them, open a new terminal and verify `.\.venv\Scripts\python.exe --version` and `node --version`. If port 8000 or 5173 is occupied, find the owner with `Get-NetTCPConnection -LocalPort 8000,5173 -State Listen | Select-Object LocalPort,OwningProcess`. Stop only processes you own; `stop.ps1` does not terminate unrelated port owners.
+
+After startup:
+
+- Dashboard: http://127.0.0.1:5173
+- Health: http://127.0.0.1:8000/api/health
+- API docs: http://127.0.0.1:8000/docs
+
+**Authentication for model status:** `check.ps1` asks whether to log in; when accepted, it prompts for credentials (password hidden), uses `POST /api/auth/login`, then calls the protected `GET /api/ml/status`. It does not print or save your password or access token.
+
 ## Security upgrade
 
 - Stop the API before updating. Preserve the existing database and private .env. Startup creates the revoked_tokens table, so the database must allow table creation. Sign in again after upgrading. Old JWTs lack a session ID (jti). An authenticated POST to /api/auth/logout revokes that token across restarts. An offline logout only clears browser storage.
