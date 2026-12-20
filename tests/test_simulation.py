@@ -33,7 +33,7 @@ def replay(tmp_path_factory):
                             (s2, "MODEL_PATH"), (s2, "ENCODER_PATH")]:
             patch.setattr(module, key, root / "models" / getattr(module, key).name)
         patch.setattr(sim, "SYNTHETIC_CSV", root / "datasets/demo/synthetic_cicids2017.csv")
-        for key in ("_stage1_model", "_stage2_model", "_stage2_le", "_models_loaded"):
+        for key in ("_bundle", "_models_loaded"):
             patch.setattr(inference, key, getattr(inference, key))
         assert inference.load_models()
         yield
@@ -127,7 +127,9 @@ def test_simulation_api(replay, monkeypatch, tmp_path):
     monkeypatch.setattr(sim, "_db_factory", None)
     app = FastAPI()
     app.include_router(ml.router)
-    app.dependency_overrides[ml.get_current_user] = lambda: object()
+    from backend.db.models import User
+    ml_user = User(role="admin")
+    app.dependency_overrides[ml.get_current_user] = lambda: ml_user
     path = "/api/ml/simulate/"
     with TestClient(app) as client:
         assert client.post(path + "start", json={"class_mix": {}}).status_code == 422

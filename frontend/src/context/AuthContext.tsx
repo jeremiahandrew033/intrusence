@@ -1,4 +1,4 @@
-import { migrateSession } from '../api/session';
+import { migrateSession, endSession } from '../api/session';
 import { createContext, useContext, useState, useEffect, ReactNode } from 'react';
 import client from '../api/client';
 
@@ -12,7 +12,7 @@ interface AuthContextType {
   user: User | null;
   token: string | null;
   login: (username: string, password: string) => Promise<void>;
-  logout: () => void;
+  logout: () => Promise<void>;
   isAuthenticated: boolean;
   isLoading: boolean;
 }
@@ -52,11 +52,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     client.defaults.headers.common['Authorization'] = `Bearer ${access_token}`;
   };
 
-  const logout = () => {
+  const logout = async () => {
+    await endSession(url => client.post(url), localStorage);
     setToken(null);
     setUser(null);
-    localStorage.removeItem('intrusence_token');
-    localStorage.removeItem('intrusence_user');
     delete client.defaults.headers.common['Authorization'];
   };
 

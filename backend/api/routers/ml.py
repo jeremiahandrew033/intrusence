@@ -27,7 +27,7 @@ class PredictRequest(BaseModel):
     destination_ip: Optional[str] = None
     protocol: Optional[str] = "TCP"
     asset_criticality: float = Field(default=3.0, ge=1, le=5)
-    data_source: Literal["live", "demo", "dataset"] = Field(default="live")
+    data_source: Literal["live", "demo", "dataset"] = Field(default="dataset")
 
 
 class SimulateStartRequest(BaseModel):
@@ -78,16 +78,19 @@ def reload_models(_=Depends(require_admin)):
     """Force reload of ML models from disk."""
     from backend.services.inference_engine import load_models
     ok = load_models()
-    return {"success": ok, "message": "Models loaded." if ok else "Model files not found. Run train_models.py first."}
+    return {"success": ok, "message": "Models loaded." if ok else "Model loading failed. Check the backend integrity logs."}
 
 
 @router.post("/predict")
-def predict_single(body: PredictRequest, _=Depends(get_current_user), db: Session = Depends(get_db)):
+def predict_single(body: PredictRequest, user=Depends(get_current_user), db: Session = Depends(get_db)):
     """Run single-event inference through the full pipeline."""
     from backend.services.inference_engine import predict_from_features, write_event_to_db
     from backend.config.settings import get_settings
 
     from backend.services.inference_engine import models_loaded, load_models
+    settings = get_settings()
+    if body.data_source == "live" and (user.role != "admin" or not settings.LIVE_INGEST_ENABLED):
+        raise HTTPException(status_code=403, detail="Live ingestion requires an admin and LIVE_INGEST_ENABLED=true.")
     if not models_loaded() and not load_models():
         raise HTTPException(status_code=503, detail="Models unavailable. Train and reload models first.")
 
@@ -100,7 +103,6 @@ def predict_single(body: PredictRequest, _=Depends(get_current_user), db: Sessio
         asset_criticality=body.asset_criticality,
     )
 
-    settings = get_settings()
     event = write_event_to_db(
         db=db,
         result=result,
@@ -113,7 +115,7 @@ def predict_single(body: PredictRequest, _=Depends(get_current_user), db: Sessio
 # ── Simulation ────────────────────────────────────────────────────────────────
 
 @router.post("/simulate/start")
-async def start_simulation(body: SimulateStartRequest, _=Depends(get_current_user)):
+async def start_simulation(body: SimulateStartRequest, _=Depends(require_admin)):
     """Start the background traffic simulation."""
     from backend.services.inference_engine import load_models, models_loaded
     from backend.services import simulation_engine as sim
@@ -145,7 +147,7 @@ async def start_simulation(body: SimulateStartRequest, _=Depends(get_current_use
 
 
 @router.post("/simulate/stop")
-async def stop_simulation(_=Depends(get_current_user)):
+async def stop_simulation(_=Depends(require_admin)):
     """Stop the running simulation."""
     from backend.services import simulation_engine as sim
     stopped = sim.stop_simulation()

@@ -3,14 +3,16 @@ Authentication router — login and user info.
 """
 
 import time
+from datetime import datetime, timezone
 from collections import defaultdict
 from fastapi import APIRouter, Depends, HTTPException, status, Request
 from sqlalchemy.orm import Session
 
 from backend.db.session import get_db
-from backend.db.models import User
+from backend.db.models import User, RevokedToken
 from backend.schemas.auth import LoginRequest, TokenResponse, UserResponse
 from backend.utils.security import (
+    oauth2_scheme, decode_access_token,
     verify_password, create_access_token, get_current_user,
 )
 
@@ -69,6 +71,15 @@ def login(body: LoginRequest, request: Request, db: Session = Depends(get_db)):
         access_token=token,
         user=UserResponse.model_validate(user),
     )
+
+
+@router.post("/logout", status_code=204)
+def logout(token: str = Depends(oauth2_scheme), db: Session = Depends(get_db),
+           _=Depends(get_current_user)):
+    claims = decode_access_token(token)
+    db.query(RevokedToken).filter(RevokedToken.expires_at <= datetime.now(timezone.utc)).delete()
+    db.merge(RevokedToken(jti=claims["jti"], expires_at=datetime.fromtimestamp(claims["exp"], timezone.utc)))
+    db.commit()
 
 
 @router.get("/me", response_model=UserResponse)

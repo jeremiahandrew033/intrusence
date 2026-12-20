@@ -10,6 +10,8 @@ from sqlalchemy import (
     ForeignKey, JSON, Index
 )
 from sqlalchemy.orm import relationship
+from sqlalchemy.types import TypeDecorator
+from sqlalchemy.dialects.sqlite import DATETIME
 from datetime import datetime, timezone
 
 from backend.db.session import Base
@@ -20,6 +22,37 @@ def utcnow() -> datetime:
     return datetime.now(timezone.utc)
 
 
+class UTCDateTime(TypeDecorator):
+    """Normalize all writes and interpret legacy naive values as UTC."""
+    impl = DateTime(timezone=True)
+    cache_ok = True
+
+    def load_dialect_impl(self, dialect):
+        if dialect.name == "sqlite":
+            # SQLite normally discards offsets. Keep its sortable legacy prefix.
+            return DATETIME(storage_format=(
+                "%(year)04d-%(month)02d-%(day)02d %(hour)02d:%(minute)02d:"
+                "%(second)02d.%(microsecond)06d+00:00"
+            ))
+        return super().load_dialect_impl(dialect)
+
+    def process_bind_param(self, value, dialect):
+        if value is None:
+            return None
+        if value.tzinfo is None:
+            return value.replace(tzinfo=timezone.utc)
+        return value.astimezone(timezone.utc)
+
+    process_result_value = process_bind_param
+
+
+class RevokedToken(Base):
+    __tablename__ = "revoked_tokens"
+
+    jti = Column(String(36), primary_key=True)
+    expires_at = Column(UTCDateTime, nullable=False, index=True)
+
+
 class User(Base):
     __tablename__ = "users"
 
@@ -27,14 +60,14 @@ class User(Base):
     username = Column(String(100), unique=True, nullable=False, index=True)
     password_hash = Column(String(255), nullable=False)
     role = Column(String(20), nullable=False, default="analyst")  # "admin" or "analyst"
-    created_at = Column(DateTime, default=utcnow, nullable=False)
+    created_at = Column(UTCDateTime, default=utcnow, nullable=False)
 
 
 class TrafficEvent(Base):
     __tablename__ = "traffic_events"
 
     id = Column(Integer, primary_key=True, index=True)
-    timestamp = Column(DateTime, default=utcnow, nullable=False, index=True)
+    timestamp = Column(UTCDateTime, default=utcnow, nullable=False, index=True)
     source_ip = Column(String(45), nullable=True, index=True)
     destination_ip = Column(String(45), nullable=True)
     source_port = Column(Integer, nullable=True)
@@ -65,7 +98,7 @@ class Alert(Base):
 
     id = Column(Integer, primary_key=True, index=True)
     event_id = Column(Integer, ForeignKey("traffic_events.id"), nullable=False)
-    timestamp = Column(DateTime, default=utcnow, nullable=False, index=True)
+    timestamp = Column(UTCDateTime, default=utcnow, nullable=False, index=True)
     source_ip = Column(String(45), nullable=True)
     destination_ip = Column(String(45), nullable=True)
     protocol = Column(String(10), nullable=True)
@@ -77,7 +110,7 @@ class Alert(Base):
     status = Column(String(20), default="NEW", nullable=False, index=True)
     occurrence_count = Column(Integer, default=1)
     updated_by = Column(String(100), nullable=True)
-    updated_at = Column(DateTime, default=utcnow, onupdate=utcnow)
+    updated_at = Column(UTCDateTime, default=utcnow, onupdate=utcnow)
 
     event = relationship("TrafficEvent", back_populates="alerts")
     audit_logs = relationship("AlertAuditLog", back_populates="alert")
@@ -91,7 +124,7 @@ class AlertAuditLog(Base):
     user_id = Column(Integer, ForeignKey("users.id"), nullable=True)
     old_status = Column(String(20), nullable=False)
     new_status = Column(String(20), nullable=False)
-    timestamp = Column(DateTime, default=utcnow, nullable=False)
+    timestamp = Column(UTCDateTime, default=utcnow, nullable=False)
 
     alert = relationship("Alert", back_populates="audit_logs")
 
@@ -108,7 +141,7 @@ class MLModel(Base):
     recall = Column(Float, nullable=True)
     f1_score = Column(Float, nullable=True)
     macro_f1 = Column(Float, nullable=True)
-    trained_at = Column(DateTime, nullable=True)
+    trained_at = Column(UTCDateTime, nullable=True)
     dataset_id = Column(Integer, nullable=True)
     is_active = Column(Boolean, default=False)
 
@@ -124,7 +157,7 @@ class Dataset(Base):
     classes = Column(Integer, nullable=True)
     class_distribution = Column(JSON, nullable=True)
     missing_values = Column(Integer, nullable=True)
-    uploaded_at = Column(DateTime, default=utcnow, nullable=False)
+    uploaded_at = Column(UTCDateTime, default=utcnow, nullable=False)
     status = Column(String(30), default="UPLOADED", nullable=False)
     # Statuses: UPLOADED / VALIDATING / PREPROCESSING / READY / FAILED
 
@@ -134,8 +167,8 @@ class MonitoringSession(Base):
 
     id = Column(Integer, primary_key=True, index=True)
     mode = Column(String(20), nullable=False)               # live / simulation
-    started_at = Column(DateTime, default=utcnow, nullable=False)
-    stopped_at = Column(DateTime, nullable=True)
+    started_at = Column(UTCDateTime, default=utcnow, nullable=False)
+    stopped_at = Column(UTCDateTime, nullable=True)
     packets_observed = Column(Integer, default=0)
     flows_analyzed = Column(Integer, default=0)
     attacks_detected = Column(Integer, default=0)
@@ -145,9 +178,9 @@ class Report(Base):
     __tablename__ = "reports"
 
     id = Column(Integer, primary_key=True, index=True)
-    generated_at = Column(DateTime, default=utcnow, nullable=False)
-    period_start = Column(DateTime, nullable=True)
-    period_end = Column(DateTime, nullable=True)
+    generated_at = Column(UTCDateTime, default=utcnow, nullable=False)
+    period_start = Column(UTCDateTime, nullable=True)
+    period_end = Column(UTCDateTime, nullable=True)
     format = Column(String(10), nullable=False)              # pdf / csv
     file_path = Column(String(500), nullable=True)
     generated_by = Column(String(100), nullable=True)

@@ -8,3 +8,14 @@ export function migrateSession(storage: Storage) {
   storage.removeItem('ainids_token')
   storage.removeItem('ainids_user')
 }
+
+export async function endSession(post: (url: string) => Promise<unknown>, storage: Storage) {
+  try {
+    await post('/auth/logout')
+  } catch {
+    console.warn('Signed out locally. The server could not confirm token revocation.')
+  } finally {
+    storage.removeItem('intrusence_token')
+    storage.removeItem('intrusence_user')
+  }
+}

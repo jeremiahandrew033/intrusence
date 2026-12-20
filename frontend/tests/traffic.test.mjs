@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { migrateSession } from '../src/api/session.ts'
+import { migrateSession, endSession } from '../src/api/session.ts'
 import { trafficMessage, onlyDemo } from '../src/api/traffic.ts'
 
 test('failure takes priority over stale counts and filters', () => {
@@ -32,4 +32,19 @@ test('migrate a complete session once and preserve a newer login', () => {
       intrusence_token: 'first', intrusence_user: JSON.stringify({ id: 'first' }),
     })
   }
+})
+
+test('logout requests revocation and clears storage even when offline', async t => {
+  const warning = t.mock.method(console, 'warn', () => {})
+  for (const offline of [false, true]) {
+    const removed = []
+    const requests = []
+    await endSession(async url => {
+      requests.push(url)
+      if (offline) throw new Error('offline')
+    }, { removeItem: key => removed.push(key) })
+    assert.deepEqual(requests, ['/auth/logout'])
+    assert.deepEqual(removed, ['intrusence_token', 'intrusence_user'])
+  }
+  assert.equal(warning.mock.callCount(), 1)
 })

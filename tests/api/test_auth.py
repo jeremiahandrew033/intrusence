@@ -4,27 +4,29 @@ Stage 1 tests — health check, authentication, and protected routes.
 Run with:  pytest tests/ -v
 """
 
-import os
-import sys
+import secrets
 import pytest
 from fastapi.testclient import TestClient
 
 
-# Set a valid SECRET_KEY for tests (before importing the app)
-os.environ["SECRET_KEY"] = "test-secret-key-that-is-at-least-32-characters-long-for-testing"
-os.environ["DATABASE_URL"] = "sqlite:///./test_ainids.db"
-
-from backend.main import app
+TEST_PASSWORD = secrets.token_urlsafe(24)
 
 
 @pytest.fixture(scope="module")
-def client():
-    """Create a test client and clean up the test DB after."""
-    with TestClient(app) as c:
-        yield c
-    # Clean up test database
-    if os.path.exists("test_ainids.db"):
-        os.remove("test_ainids.db")
+def client(tmp_path_factory):
+    """Keep auth tests isolated from both local data and cached app settings."""
+    from backend.config.settings import get_settings
+    from backend.db import session
+    path = tmp_path_factory.mktemp("auth") / "users.db"
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setenv("SECRET_KEY", secrets.token_urlsafe(48))
+        patch.setenv("DATABASE_URL", "sqlite:///" + path.as_posix())
+        get_settings.cache_clear()
+        from backend.main import app
+        with TestClient(app) as c:
+            yield c
+        session.engine.dispose()
+        get_settings.cache_clear()
 
 
 @pytest.fixture(scope="module")
@@ -40,7 +42,7 @@ def admin_token(client: TestClient) -> str:
         if not existing:
             user = User(
                 username="testadmin",
-                password_hash=hash_password("testpassword123"),
+                password_hash=hash_password(TEST_PASSWORD),
                 role="admin",
             )
             db.add(user)
@@ -50,7 +52,7 @@ def admin_token(client: TestClient) -> str:
 
     response = client.post("/api/auth/login", json={
         "username": "testadmin",
-        "password": "testpassword123",
+        "password": TEST_PASSWORD,
     })
     assert response.status_code == 200
     return response.json()["access_token"]
@@ -79,10 +81,10 @@ class TestAuthentication:
         assert admin_token is not None
         assert len(admin_token) > 0
 
-    def test_login_returns_user_info(self, client: TestClient):
+    def test_login_returns_user_info(self, client: TestClient, admin_token):
         response = client.post("/api/auth/login", json={
             "username": "testadmin",
-            "password": "testpassword123",
+            "password": TEST_PASSWORD,
         })
         data = response.json()
         assert data["token_type"] == "bearer"
@@ -92,21 +94,21 @@ class TestAuthentication:
     def test_login_wrong_password(self, client: TestClient):
         response = client.post("/api/auth/login", json={
             "username": "testadmin",
-            "password": "wrongpassword1",
+            "password": secrets.token_urlsafe(18),
         })
         assert response.status_code == 401
 
     def test_login_nonexistent_user(self, client: TestClient):
         response = client.post("/api/auth/login", json={
             "username": "nonexistent",
-            "password": "testpassword123",
+            "password": secrets.token_urlsafe(18),
         })
         assert response.status_code == 401
 
     def test_login_short_password_validation(self, client: TestClient):
         response = client.post("/api/auth/login", json={
             "username": "testadmin",
-            "password": "short",
+            "password": secrets.token_hex(2),
         })
         assert response.status_code == 422  # Pydantic validation
 

@@ -8,7 +8,8 @@ Models are loaded once at startup and cached in module-level variables.
 """
 
 import logging
-import random
+from threading import RLock
+from backend.services.model_integrity import load_verified
 from datetime import datetime, timezone
 from typing import Optional
 
@@ -23,29 +24,29 @@ from backend.db.models import TrafficEvent, Alert
 logger = logging.getLogger("intrusence.inference")
 
 # ── Model cache (loaded at startup or on first use) ──────────────────────────
-_stage1_model = None
-_stage2_model = None
-_stage2_le = None
+_model_lock = RLock()
+_bundle = None
 _models_loaded = False
 
 
 def load_models() -> bool:
-    """Load both ML models from disk. Returns True if successful."""
-    global _stage1_model, _stage2_model, _stage2_le, _models_loaded
+    """Publish only a complete, verified bundle, clearing stale state on failure."""
+    global _bundle, _models_loaded
+    from backend.services import ml_pipeline, stage1_isolation_forest as s1, stage2_random_forest as s2
 
-    from backend.services import stage1_isolation_forest as s1
-    from backend.services import stage2_random_forest as s2
-
-    _stage1_model = s1.load_model()
-    _stage2_model, _stage2_le = s2.load_model()
-    _models_loaded = _stage1_model is not None and _stage2_model is not None
-
-    if _models_loaded:
-        logger.info("Both ML models loaded successfully.")
-    else:
-        logger.warning("One or both ML models not found. Run train_models.py first.")
-
-    return _models_loaded
+    with _model_lock:
+        try:
+            _bundle = load_verified(s1.MODEL_PATH, s2.MODEL_PATH, s2.ENCODER_PATH, ml_pipeline.SCALER_PATH)
+            if any(item is None for item in _bundle):
+                raise ValueError("Incomplete model bundle")
+        except Exception as exc:
+            _bundle = None
+            _models_loaded = False
+            logger.error("Model integrity or load failure: %s", exc)
+            return False
+        _models_loaded = True
+        logger.info("Both ML models and preprocessing artifacts verified and loaded.")
+        return True
 
 
 def models_loaded() -> bool:
@@ -64,7 +65,7 @@ def _severity_to_band(risk_score: float) -> str:
 
 def predict_from_features(
     features: dict,
-    data_source: str = "live",
+    data_source: str = "dataset",
     source_ip: Optional[str] = None,
     destination_ip: Optional[str] = None,
     protocol: Optional[str] = None,
@@ -75,32 +76,20 @@ def predict_from_features(
 
     Returns a result dict (does NOT write to DB).
     """
-    if not _models_loaded:
-        load_models()
+    from backend.services.stage1_isolation_forest import predict_anomaly_score, is_anomaly
+    from backend.services.stage2_random_forest import predict as rf_predict
 
-    # Preprocess
-    X = preprocess_single(features)
+    with _model_lock:
+        if _bundle is None and not load_models():
+            raise RuntimeError("Verified models unavailable")
+        stage1, stage2, encoder, scaler = _bundle
 
-    # Stage 1 — Anomaly Score
-    if _stage1_model is not None:
-        from backend.services.stage1_isolation_forest import predict_anomaly_score, is_anomaly
-        anomaly_score_arr = predict_anomaly_score(_stage1_model, X)
-        anomaly_score = float(anomaly_score_arr[0])
-        is_anom = bool(is_anomaly(_stage1_model, X)[0])
-    else:
-        # Fallback if model not trained
-        anomaly_score = 0.0
-        is_anom = False
-
-    # Stage 2 — Classification
-    if _stage2_model is not None and _stage2_le is not None:
-        from backend.services.stage2_random_forest import predict as rf_predict
-        labels, confidences, _ = rf_predict(_stage2_model, _stage2_le, X)
-        predicted_label = labels[0]
-        confidence = float(confidences[0])
-    else:
-        predicted_label = "BENIGN"
-        confidence = 0.5
+    X = preprocess_single(features, scaler)
+    anomaly_score = float(predict_anomaly_score(stage1, X)[0])
+    is_anom = bool(is_anomaly(stage1, X)[0])
+    labels, confidences, _ = rf_predict(stage2, encoder, X)
+    predicted_label = labels[0]
+    confidence = float(confidences[0])
 
     # Classify every flow. The unsupervised anomaly flag remains an independent
     # risk signal because a benign-only detector can miss known attack classes.
@@ -168,7 +157,7 @@ def write_event_to_db(
         risk_score=result["risk_score"],
         risk_components=result.get("risk_components"),
         severity=result["severity"],
-        data_source=result.get("data_source", "live"),
+        data_source=result.get("data_source", "dataset"),
         model_version="v1.0",
         session_id=session_id,
     )

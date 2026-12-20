@@ -66,7 +66,7 @@ async def lifespan(app: FastAPI):
         if loaded:
             logger.info("ML models loaded successfully.")
         else:
-            logger.warning("ML models not found. Run: python -m backend.scripts.train_models")
+            logger.warning("ML unavailable. Check model integrity errors before retraining.")
     except Exception as e:
         logger.warning(f"ML model loading skipped: {e}")
 

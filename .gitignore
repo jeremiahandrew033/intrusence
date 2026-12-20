@@ -24,6 +24,7 @@ env/
 models/*.pkl
 models/*.joblib
 models/metrics.json
+models/MANIFEST.json
 models/model_metadata.json
 models/feature_columns.json
 models/feature_columns_live.json

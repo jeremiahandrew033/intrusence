@@ -55,11 +55,7 @@ def hourly_traffic(db: Session = Depends(get_db), _=Depends(get_current_user)):
         buckets[key] = {"hour": key, "benign": 0, "malicious": 0, "risk": 0, "_risk_sum": 0, "_risk_n": 0}
 
     for e in events:
-        # Make timestamp timezone-aware if naive
-        ts = e.timestamp
-        if ts.tzinfo is None:
-            ts = ts.replace(tzinfo=timezone.utc)
-        key = ts.strftime("%H:00")
+        key = e.timestamp.strftime("%H:00")
         if key in buckets:
             if e.prediction == "BENIGN":
                 buckets[key]["benign"] += 1
@@ -100,10 +96,7 @@ def severity_trend(db: Session = Depends(get_db), _=Depends(get_current_user)):
         buckets[key] = {"time": key, "critical": 0, "high": 0, "medium": 0, "low": 0}
 
     for e in events:
-        ts = e.timestamp
-        if ts.tzinfo is None:
-            ts = ts.replace(tzinfo=timezone.utc)
-        key = ts.strftime("%H:00")
+        key = e.timestamp.strftime("%H:00")
         if key in buckets:
             sev = (e.severity or "LOW").upper()
             if sev == "CRITICAL":

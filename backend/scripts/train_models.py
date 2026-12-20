@@ -97,6 +97,9 @@ def main():
                           classifier=args.classifier)
     logger.info(f"Stage 2 metrics (accuracy={s2_metrics['accuracy']}, macro_f1={s2_metrics['macro_f1']})")
 
+    from backend.services.model_integrity import write_manifest
+    write_manifest(s1.MODEL_PATH.parent)
+
     # Evaluate the actual inference path on the same held-out samples.
     import json
     from backend.services.evaluation import classification_metrics

@@ -9,6 +9,7 @@ import logging
 import numpy as np
 from pathlib import Path
 import joblib
+from backend.services.model_integrity import load_verified
 
 logger = logging.getLogger("intrusence.ml.stage1")
 
@@ -163,7 +164,7 @@ def train(X_train: np.ndarray, y_binary: np.ndarray, X_eval=None, y_eval=None) -
 
 def load_model() -> "NumpyIsolationForest | None":
     if MODEL_PATH.exists():
-        return joblib.load(MODEL_PATH)
+        return load_verified(MODEL_PATH)[0]
     logger.warning("Stage 1 model not found. Run train_models.py first.")
     return None
 

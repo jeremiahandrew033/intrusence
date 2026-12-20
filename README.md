@@ -47,6 +47,14 @@ Open http://127.0.0.1:5173 and sign in using the account created above. Both loc
 
 The default SQLite filename stays ainids.db so existing users keep their accounts and events. Startup adds a nullable anomaly flag. Historical flows without a recorded flag are excluded from the Isolation Forest count.
 
+## Security upgrade
+
+- Stop the API before updating. Preserve the existing database and private .env. Startup creates the revoked_tokens table, so the database must allow table creation. Sign in again after upgrading. Old JWTs lack a session ID (jti). An authenticated POST to /api/auth/logout revokes that token across restarts. An offline logout only clears browser storage.
+- Back up existing model files separately before training. Run `python -m backend.scripts.train_models` with the original CSV and classifier options, or deploy the four trusted joblib files with their original models/MANIFEST.json. The default training dataset is synthetic. Missing or mismatched manifests disable inference and simulation. The SHA-256 manifest checks file integrity only. Protect it separately from unauthorized writes and never accept untrusted joblib files.
+- POST /api/ml/predict defaults to dataset. Send demo explicitly for synthetic inputs. Only administrators can submit live flows and only with LIVE_INGEST_ENABLED=true. Restart the API after changing settings. Simulation start and stop require an admin. Authenticated analysts can still view status.
+- The optional demo seeder reads INTRUSENCE_SEED_ADMIN_PASSWORD and INTRUSENCE_SEED_ANALYST_PASSWORD from the process environment for missing usernames only. Use distinct passwords of at least 12 characters excluding surrounding whitespace and at most 72 UTF-8 bytes. Clear the variables after use. Rotate existing demo credentials separately if they used the previous defaults. The seeder never changes existing accounts.
+- SQLite timestamps now include a UTC offset. Existing naive values are read as UTC without rewriting rows. Update direct SQL consumers that assume offset-free strings. The ORM returns aware datetimes, so compare them with UTC-aware values.
+
 ## Verification
 
 Run `python -m pytest` from the root and `npm run build` from `frontend`.

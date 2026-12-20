@@ -13,6 +13,8 @@ def test_classifier_round_trip(tmp_path, monkeypatch, classifier):
     X = np.array([[0., 0.], [0., 1.], [10., 10.], [10., 11.]])
     y = np.array(["BENIGN", "BENIGN", "DDoS", "DDoS"])
     metrics = stage2.train(X, y, X, y, classifier=classifier)
+    from backend.services.model_integrity import write_manifest
+    write_manifest(tmp_path)
     model, encoder = stage2.load_model()
     labels, confidence, probabilities = stage2.predict(model, encoder, X)
     assert np.array_equal(labels, y)

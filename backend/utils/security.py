@@ -4,6 +4,7 @@ Security utilities: password hashing and JWT token management.
 
 from datetime import datetime, timedelta, timezone
 from typing import Optional
+from uuid import uuid4
 
 from jose import JWTError, jwt
 from passlib.context import CryptContext
@@ -12,7 +13,7 @@ from fastapi.security import OAuth2PasswordBearer
 from sqlalchemy.orm import Session
 
 from backend.db.session import get_db
-from backend.db.models import User
+from backend.db.models import User, RevokedToken
 
 # ---- Password hashing (bcrypt) ----
 pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto")
@@ -48,8 +49,8 @@ def configure_jwt(secret_key: str, algorithm: str, expire_minutes: int) -> None:
 def create_access_token(data: dict, expires_delta: Optional[timedelta] = None) -> str:
     """Create a signed JWT with an expiry."""
     to_encode = data.copy()
-    expire = datetime.now(timezone.utc) + (expires_delta or timedelta(minutes=_expire_minutes))
-    to_encode.update({"exp": expire})
+    expire = datetime.now(timezone.utc) + (expires_delta if expires_delta is not None else timedelta(minutes=_expire_minutes))
+    to_encode.update({"exp": expire, "jti": str(uuid4())})
     return jwt.encode(to_encode, _secret_key, algorithm=_algorithm)
 
 
@@ -57,6 +58,8 @@ def decode_access_token(token: str) -> dict:
     """Decode and validate a JWT. Raises HTTPException on failure."""
     try:
         payload = jwt.decode(token, _secret_key, algorithms=[_algorithm])
+        if not payload.get("jti") or payload.get("exp", 0) <= datetime.now(timezone.utc).timestamp():
+            raise JWTError("Missing token ID or expired token")
         return payload
     except JWTError:
         raise HTTPException(
@@ -72,6 +75,8 @@ def get_current_user(
 ) -> User:
     """FastAPI dependency: extract user from JWT, look up in DB."""
     payload = decode_access_token(token)
+    if db.get(RevokedToken, payload["jti"]) is not None:
+        raise HTTPException(status_code=401, detail="Token revoked", headers={"WWW-Authenticate": "Bearer"})
     username: Optional[str] = payload.get("sub")
     if username is None:
         raise HTTPException(

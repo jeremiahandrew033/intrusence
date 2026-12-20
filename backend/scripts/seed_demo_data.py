@@ -11,22 +11,36 @@ from backend.config.settings import get_settings
 from backend.services.risk_engine import calculate_risk_score
 from backend.utils.security import hash_password
 
+def seed_users(db):
+    pending = []
+    for role in ("admin", "analyst"):
+        if db.query(User).filter_by(username=role).first() is not None:
+            continue
+        key = f"INTRUSENCE_SEED_{role.upper()}_PASSWORD"
+        password = os.environ.get(key, "")
+        if len(password.strip()) < 12 or len(password.encode()) > 72:
+            raise ValueError(f"Set {key} to at least 12 characters, up to 72 UTF-8 bytes.")
+        pending.append(User(username=role, role=role, password_hash=hash_password(password)))
+    if pending:
+        db.add_all(pending)
+        db.commit()
+
+
 def seed_data():
     settings = get_settings()
     db_session.init_db(settings.DATABASE_URL)
     db = db_session.SessionLocal()
     
-    # Seed default users if none exist
-    if db.query(User).count() == 0:
-        db.add_all([
-            User(username="admin", password_hash=hash_password("AdminPassword123!"), role="admin"),
-            User(username="analyst", password_hash=hash_password("AnalystPassword123!"), role="analyst"),
-        ])
-        db.commit()
+    try:
+        seed_users(db)
+    except Exception:
+        db.close()
+        raise
 
     # Check if already seeded
     if db.query(TrafficEvent).count() > 0:
         print("Database already contains traffic data. Skipping traffic seed.")
+        db.close()
         return
 
     print("Seeding database with lab/synthetic data (CIC-IDS2017 classes)...")

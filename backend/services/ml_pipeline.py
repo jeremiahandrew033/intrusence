@@ -132,7 +132,7 @@ def get_X_y(df: pd.DataFrame) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     return X, y_binary, y_multiclass
 
 
-def preprocess_single(features: dict) -> np.ndarray:
+def preprocess_single(features: dict, scaler: NumpyScaler | None = None) -> np.ndarray:
     """
     Convert a raw feature dict (from inference endpoint) into a scaled numpy array.
     """
@@ -147,8 +147,7 @@ def preprocess_single(features: dict) -> np.ndarray:
     row = np.clip(row, -1e12, 1e12)
     row = np.nan_to_num(row, nan=0.0, posinf=0.0, neginf=0.0)
 
-    if SCALER_PATH.exists():
-        scaler = joblib.load(SCALER_PATH)
+    if scaler is not None:
         row = scaler.transform(row.reshape(1, -1))[0]
 
     return row.reshape(1, -1)

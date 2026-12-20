@@ -8,7 +8,7 @@ The app refuses to start if SECRET_KEY is missing or set to the placeholder.
 from pydantic_settings import BaseSettings
 from pydantic import field_validator
 from typing import List
-import os
+from functools import lru_cache
 
 
 class Settings(BaseSettings):
@@ -27,10 +27,16 @@ class Settings(BaseSettings):
     MAX_UPLOAD_MB: int = 200
 
     # ---- Detection ----
+    LIVE_INGEST_ENABLED: bool = False
     ALERT_THRESHOLD: int = 30  # risk score 0-100
 
     # ---- Response ----
     RESPONSE_MODE: str = "dry-run"  # "dry-run" | "enabled"
+
+    @field_validator("LIVE_INGEST_ENABLED", mode="before")
+    @classmethod
+    def live_opt_in(cls, value) -> bool:
+        return value is True or (isinstance(value, str) and value.lower() == "true")
 
     @field_validator("SECRET_KEY")
     @classmethod
@@ -55,6 +61,7 @@ class Settings(BaseSettings):
         case_sensitive = True
 
 
+@lru_cache(maxsize=1)
 def get_settings() -> Settings:
     """Return a cached Settings instance."""
     return Settings()

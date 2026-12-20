@@ -4,6 +4,7 @@ import logging
 from pathlib import Path
 
 import joblib
+from backend.services.model_integrity import load_verified
 import numpy as np
 
 from backend.services.ml_pipeline import FEATURE_COLS
@@ -104,7 +105,7 @@ def train(X_train, y_multiclass, X_eval=None, y_eval=None, classifier="random-fo
 
 def load_model():
     if MODEL_PATH.exists() and ENCODER_PATH.exists():
-        return joblib.load(MODEL_PATH), joblib.load(ENCODER_PATH)
+        return load_verified(MODEL_PATH, ENCODER_PATH)
     logger.warning("Stage 2 model not found. Run train_models.py first.")
     return None, None
 
