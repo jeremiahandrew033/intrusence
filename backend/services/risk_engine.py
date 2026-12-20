@@ -2,13 +2,17 @@
 Risk Scoring Engine for Intrusence.
 """
 
-DEFAULT_WEIGHTS = {
-    "attack_severity": 0.30,
-    "model_confidence": 0.25,
-    "anomaly_score": 0.20,
-    "attack_frequency": 0.15,
-    "asset_criticality": 0.10
-}
+import json
+from pathlib import Path
+
+_CONFIG = json.loads((Path(__file__).resolve().parents[1] / "config/risk_config.json").read_text(encoding="utf-8"))
+DEFAULT_WEIGHTS = _CONFIG["risk_weights"]
+THRESHOLDS = _CONFIG["severity_thresholds"]
+
+
+def severity_band(score):
+    return max((level for level, minimum in THRESHOLDS.items() if score >= minimum),
+               key=THRESHOLDS.get)
 
 
 def normalize(value: float, min_val: float, max_val: float) -> float:
@@ -23,7 +27,8 @@ def calculate_risk_score(
     anomaly_score: float,    # e.g. -0.5 to 0.5 (from Isolation Forest)
     attack_frequency: float, # e.g. occurrences in last min
     asset_criticality: float, # e.g. 1-5
-    weights: dict = None
+    weights: dict = None,
+    frequency_cap: int = 20
 ) -> dict:
     """
     Calculates network risk score based on components normalized to 0-100.
@@ -31,28 +36,24 @@ def calculate_risk_score(
     if weights is None:
         weights = DEFAULT_WEIGHTS
     
-    # Normalizations (adjust min/max bounds based on actual ML output ranges)
-    norm_severity = normalize(attack_severity, 0, 10)
-    norm_confidence = normalize(model_confidence, 0.0, 1.0)
-    norm_anomaly = normalize(anomaly_score, -1.0, 1.0) # Assuming IF score -1 to 1
-    norm_frequency = normalize(attack_frequency, 0, 100) # Cap at 100 freq/min
-    norm_criticality = normalize(asset_criticality, 1, 5)
-    
-    risk_score = (
-        weights["attack_severity"] * norm_severity +
-        weights["model_confidence"] * norm_confidence +
-        weights["anomaly_score"] * norm_anomaly +
-        weights["attack_frequency"] * norm_frequency +
-        weights["asset_criticality"] * norm_criticality
-    )
-    
-    return {
-        "risk_score": round(risk_score, 2),
-        "components_normalized": {
-            "attack_severity": round(norm_severity, 2),
-            "model_confidence": round(norm_confidence, 2),
-            "anomaly_score": round(norm_anomaly, 2),
-            "attack_frequency": round(norm_frequency, 2),
-            "asset_criticality": round(norm_criticality, 2)
+    if frequency_cap <= 0:
+        raise ValueError("frequency_cap must be positive")
+    inputs = {
+        "attack_severity": (attack_severity, 0, 10),
+        "model_confidence": (model_confidence, 0, 1),
+        "anomaly_score": (anomaly_score, -1, 1),
+        "attack_frequency": (attack_frequency, 0, frequency_cap),
+        "asset_criticality": (asset_criticality, 1, 5),
+    }
+    components = {}
+    for key, (raw, low, high) in inputs.items():
+        normalized = round(normalize(raw, low, high), 6)
+        components[key] = {
+            "raw": raw, "normalized": normalized, "weight": weights[key],
+            "contribution": round(normalized * weights[key], 2),
         }
+    return {
+        "risk_score": round(sum(c["contribution"] for c in components.values()), 2),
+        "risk_components": components,
+        "components_normalized": {k: c["normalized"] for k, c in components.items()},
     }

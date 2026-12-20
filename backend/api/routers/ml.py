@@ -84,7 +84,7 @@ def reload_models(_=Depends(require_admin)):
 @router.post("/predict")
 def predict_single(body: PredictRequest, user=Depends(get_current_user), db: Session = Depends(get_db)):
     """Run single-event inference through the full pipeline."""
-    from backend.services.inference_engine import predict_from_features, write_event_to_db
+    from backend.services.inference_engine import predict_for_write, write_event_to_db
     from backend.config.settings import get_settings
 
     from backend.services.inference_engine import models_loaded, load_models
@@ -94,7 +94,7 @@ def predict_single(body: PredictRequest, user=Depends(get_current_user), db: Ses
     if not models_loaded() and not load_models():
         raise HTTPException(status_code=503, detail="Models unavailable. Train and reload models first.")
 
-    result = predict_from_features(
+    result, timestamp = predict_for_write(db, settings,
         features=body.features,
         data_source=body.data_source,
         source_ip=body.source_ip,
@@ -106,6 +106,7 @@ def predict_single(body: PredictRequest, user=Depends(get_current_user), db: Ses
     event = write_event_to_db(
         db=db,
         result=result,
+        timestamp=timestamp,
         alert_threshold=settings.ALERT_THRESHOLD,
     )
 

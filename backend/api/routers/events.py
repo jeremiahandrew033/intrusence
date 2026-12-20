@@ -62,6 +62,7 @@ def list_events(
                 "attack_type": e.attack_type,
                 "confidence": e.confidence,
                 "risk_score": e.risk_score,
+                "risk_components": e.risk_components,
                 "severity": e.severity,
                 "data_source": e.data_source,
                 "model_version": e.model_version,

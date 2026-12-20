@@ -6,7 +6,7 @@ The app refuses to start if SECRET_KEY is missing or set to the placeholder.
 """
 
 from pydantic_settings import BaseSettings
-from pydantic import field_validator
+from pydantic import field_validator, PositiveInt
 from typing import List
 from functools import lru_cache
 
@@ -28,6 +28,8 @@ class Settings(BaseSettings):
 
     # ---- Detection ----
     LIVE_INGEST_ENABLED: bool = False
+    FREQUENCY_WINDOW_SECONDS: PositiveInt = 60
+    FREQUENCY_CAP: PositiveInt = 20
     ALERT_THRESHOLD: int = 30  # risk score 0-100
 
     # ---- Response ----

@@ -79,7 +79,7 @@ class TrafficEvent(Base):
     prediction = Column(String(20), nullable=False)        # BENIGN or MALICIOUS
     attack_type = Column(String(60), nullable=True)         # e.g. PORT_SCAN
     confidence = Column(Float, nullable=True)
-    risk_score = Column(Integer, default=0)
+    risk_score = Column(Float, default=0)
     risk_components = Column(JSON, nullable=True)           # breakdown dict
     severity = Column(String(20), nullable=True)            # LOW / MEDIUM / HIGH / CRITICAL
     data_source = Column(String(20), nullable=False)        # demo / dataset / live
@@ -105,7 +105,7 @@ class Alert(Base):
     attack_type = Column(String(60), nullable=True)
     severity = Column(String(20), nullable=True, index=True)
     confidence = Column(Float, nullable=True)
-    risk_score = Column(Integer, default=0)
+    risk_score = Column(Float, default=0)
     description = Column(Text, nullable=True)
     status = Column(String(20), default="NEW", nullable=False, index=True)
     occurrence_count = Column(Integer, default=1)

@@ -81,7 +81,9 @@ async def _run_simulation(db_factory, alert_threshold: int, events_per_second: f
 
     interval = 1.0 / events_per_second
 
-    from backend.services.inference_engine import predict_from_features, write_event_to_db
+    from backend.services.inference_engine import predict_for_write, write_event_to_db
+    from backend.config.settings import get_settings
+    settings = get_settings()
 
     logger.info(f"Simulation started: {events_per_second} events/sec, session_id={session_id}")
 
@@ -95,29 +97,25 @@ async def _run_simulation(db_factory, alert_threshold: int, events_per_second: f
             dst_ip = random.choice(SERVER_IPS)
             proto = random.choice(["TCP", "UDP", "TCP"])
 
-            result = predict_from_features(
-                features=features,
-                data_source="demo",
-                source_ip=src_ip,
-                destination_ip=dst_ip,
-                protocol=proto,
-                asset_criticality=random.uniform(2, 5),
-            )
-
-            # Persist this synthetic flow in its own database session.
-            db = db_factory()
-            try:
+            with db_factory() as db:
+                result, timestamp = predict_for_write(db, settings,
+                    features=features,
+                    data_source="demo",
+                    source_ip=src_ip,
+                    destination_ip=dst_ip,
+                    protocol=proto,
+                    asset_criticality=random.uniform(2, 5),
+                )
                 write_event_to_db(
                     db=db,
                     result=result,
+                    timestamp=timestamp,
                     packet_count=packets,
                     byte_count=size,
                     session_id=session_id,
                     destination_port=int(features.get("Destination Port", 80)),
                     alert_threshold=alert_threshold,
                 )
-            finally:
-                db.close()
 
             # Update stats
             _session_stats["packets_observed"] += packets

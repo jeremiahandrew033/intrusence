@@ -81,6 +81,7 @@ def test_invalid_mix(mix):
 
 
 def test_session_lifecycle(replay, monkeypatch):
+    monkeypatch.setenv("SECRET_KEY", secrets.token_urlsafe(48))
     engine = create_engine("sqlite://")
     Base.metadata.create_all(engine)
     factory = sessionmaker(bind=engine)

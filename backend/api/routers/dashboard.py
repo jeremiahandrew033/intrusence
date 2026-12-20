@@ -44,6 +44,8 @@ def get_dashboard_stats(db: Session = Depends(get_db)):
     component_values = {}
     for event in recent_events:
         for key, value in (event.risk_components or {}).items():
+            if isinstance(value, dict):
+                value = value.get("normalized")
             if isinstance(value, (int, float)):
                 component_values.setdefault(key, []).append(value)
     component_averages = {key: round(sum(values) / len(values), 1)

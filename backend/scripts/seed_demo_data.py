@@ -8,7 +8,8 @@ sys.path.append(os.path.dirname(os.path.dirname(os.path.dirname(__file__))))
 from backend.db import session as db_session
 from backend.db.models import TrafficEvent, Alert, User
 from backend.config.settings import get_settings
-from backend.services.risk_engine import calculate_risk_score
+from backend.services.risk_engine import calculate_risk_score, severity_band
+from backend.services.frequency import attack_frequency
 from backend.utils.security import hash_password
 
 def seed_users(db):
@@ -72,8 +73,9 @@ def seed_data():
         events.append(event)
         
     # Generate 30 historical malicious events
-    for i in range(30):
-        timestamp = now - timedelta(minutes=random.randint(1, 90))
+    for minutes in sorted(random.choices(range(1, 91), k=30), reverse=True):
+        timestamp = now - timedelta(minutes=minutes)
+        source = f"192.168.1.{random.randint(100, 200)}"
         atk_type = random.choice(attack_classes)
         severity_map = {"DDoS": 9, "DoS Hulk": 8, "PortScan": 4, "Bot": 7, "Infiltration": 10, "Web Attack-Brute Force": 6}
         atk_sev = severity_map[atk_type]
@@ -85,13 +87,14 @@ def seed_data():
             attack_severity=atk_sev,
             model_confidence=conf,
             anomaly_score=anom,
-            attack_frequency=random.randint(5, 50),
+            attack_frequency=attack_frequency(db, source, timestamp, settings.FREQUENCY_WINDOW_SECONDS),
+            frequency_cap=settings.FREQUENCY_CAP,
             asset_criticality=4
         )
         
         event = TrafficEvent(
             timestamp=timestamp,
-            source_ip=f"192.168.1.{random.randint(100, 200)}",
+            source_ip=source,
             destination_ip="10.0.0.5",
             protocol="TCP",
             packet_count=random.randint(1000, 5000),
@@ -99,13 +102,14 @@ def seed_data():
             prediction="MALICIOUS",
             attack_type=atk_type,
             confidence=conf,
-            risk_score=int(risk_res["risk_score"]),
-            risk_components=risk_res["components_normalized"],
-            severity="HIGH" if risk_res["risk_score"] > 75 else "MEDIUM",
+            risk_score=risk_res["risk_score"],
+            risk_components=risk_res["risk_components"],
+            severity=severity_band(risk_res["risk_score"]),
             data_source="demo",
             model_version="v1.0"
         )
-        events.append(event)
+        db.add(event)
+        db.flush()
         
     db.add_all(events)
     db.commit()

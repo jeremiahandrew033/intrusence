@@ -18,7 +18,8 @@ import numpy as np
 from backend.services.ml_pipeline import (
     FEATURE_COLS, ATTACK_SEVERITY_MAP, preprocess_single,
 )
-from backend.services.risk_engine import calculate_risk_score
+from backend.services.risk_engine import calculate_risk_score, severity_band
+from backend.services.frequency import attack_frequency as count_attacks
 from backend.db.models import TrafficEvent, Alert
 
 logger = logging.getLogger("intrusence.inference")
@@ -53,14 +54,12 @@ def models_loaded() -> bool:
     return _models_loaded
 
 
-def _severity_to_band(risk_score: float) -> str:
-    if risk_score >= 80:
-        return "CRITICAL"
-    elif risk_score >= 60:
-        return "HIGH"
-    elif risk_score >= 30:
-        return "MEDIUM"
-    return "LOW"
+def predict_for_write(db, settings, **inputs):
+    """Use one timestamp for the history snapshot and the stored event."""
+    now = datetime.now(timezone.utc)
+    count = count_attacks(db, inputs.get("source_ip"), now, settings.FREQUENCY_WINDOW_SECONDS)
+    result = predict_from_features(**inputs, attack_frequency=count, frequency_cap=settings.FREQUENCY_CAP)
+    return result, now
 
 
 def predict_from_features(
@@ -70,6 +69,8 @@ def predict_from_features(
     destination_ip: Optional[str] = None,
     protocol: Optional[str] = None,
     asset_criticality: float = 3.0,
+    attack_frequency: int = 0,
+    frequency_cap: int = 20,
 ) -> dict:
     """
     Run full inference pipeline on a single feature dict.
@@ -96,20 +97,18 @@ def predict_from_features(
     is_malicious = predicted_label != "BENIGN"
     attack_severity = ATTACK_SEVERITY_MAP.get(predicted_label, 0)
 
-    # Estimate attack frequency (rough proxy from feature values)
-    attack_frequency = 0  # No observed per-minute attack count is available in a single flow.
-
     # Risk Engine
     risk_result = calculate_risk_score(
         attack_severity=attack_severity,
         model_confidence=confidence if is_malicious else 0.0,
         anomaly_score=anomaly_score / 50.0 - 1.0,  # convert 0–100 to the engine’s -1–1 scale
         attack_frequency=attack_frequency,
+        frequency_cap=frequency_cap,
         asset_criticality=asset_criticality,
     )
 
-    risk_score = int(risk_result["risk_score"])
-    severity = _severity_to_band(risk_score)
+    risk_score = risk_result["risk_score"]
+    severity = severity_band(risk_score)
 
     return {
         "prediction": "MALICIOUS" if is_malicious else "BENIGN",
@@ -118,7 +117,7 @@ def predict_from_features(
         "anomaly_score": round(anomaly_score, 2),
         "is_anomaly": is_anom,
         "risk_score": risk_score,
-        "risk_components": risk_result["components_normalized"],
+        "risk_components": risk_result["risk_components"],
         "severity": severity,
         "source_ip": source_ip,
         "destination_ip": destination_ip,
@@ -136,13 +135,14 @@ def write_event_to_db(
     destination_port: Optional[int] = None,
     alert_threshold: int = 30,
     session_id: Optional[int] = None,
+    timestamp: Optional[datetime] = None,
 ) -> TrafficEvent:
     """
     Persist a prediction result as a TrafficEvent, and create an Alert if risk_score >= threshold.
     Returns the created TrafficEvent.
     """
     event = TrafficEvent(
-        timestamp=datetime.now(timezone.utc),
+        timestamp=timestamp or datetime.now(timezone.utc),
         source_ip=result.get("source_ip"),
         destination_ip=result.get("destination_ip"),
         source_port=source_port,

@@ -19,7 +19,7 @@ def test_normalize_bounds(value, lower, upper, expected):
 
 @pytest.mark.parametrize("inputs, expected", [
     ((0, 0.0, -1.0, 0, 1), 0.0),
-    ((5, 0.5, 0.0, 50, 3), 50.0),
+    ((5, 0.5, 0.0, 10, 3), 50.0),
     ((10, 1.0, 1.0, 100, 5), 100.0),
     ((-5, -0.5, -2.0, -10, 0), 0.0),
     ((20, 2.0, 2.0, 200, 10), 100.0),
@@ -32,7 +32,7 @@ def test_default_risk_score_bounds(inputs, expected):
 
 
 def test_documented_weighted_formula():
-    result = calculate_risk_score(8, 0.6, -0.5, 40, 5)
+    result = calculate_risk_score(8, 0.6, -0.5, 8, 5)
     assert result["components_normalized"] == {
         "attack_severity": 80.0,
         "model_confidence": 60.0,

@@ -55,6 +55,12 @@ The default SQLite filename stays ainids.db so existing users keep their account
 - The optional demo seeder reads INTRUSENCE_SEED_ADMIN_PASSWORD and INTRUSENCE_SEED_ANALYST_PASSWORD from the process environment for missing usernames only. Use distinct passwords of at least 12 characters excluding surrounding whitespace and at most 72 UTF-8 bytes. Clear the variables after use. Rotate existing demo credentials separately if they used the previous defaults. The seeder never changes existing accounts.
 - SQLite timestamps now include a UTC offset. Existing naive values are read as UTC without rewriting rows. Update direct SQL consumers that assume offset-free strings. The ORM returns aware datetimes, so compare them with UTC-aware values.
 
+## Risk scoring
+
+The weights and minimum scores for each band come from backend/config/risk_config.json. Restart after changes. FREQUENCY_WINDOW_SECONDS defaults to 60 and FREQUENCY_CAP to 20 prior malicious events per window. The count uses the same source IP across all data sources, excludes the current flow, and is zero for missing IPs. Each contribution is rounded to cents before summing. The anomaly input uses the engine scale of -1 to 1.
+
+POST /api/ml/predict and GET /api/events return risk_score alongside risk_components. Each component contains raw, normalized, weight and contribution. Historical rows retain their original flat values or null. SQLite accepts fractional scores in existing integer-affinity columns. For an existing PostgreSQL deployment migrate both traffic_events.risk_score and alerts.risk_score to double precision before upgrading.
+
 ## Verification
 
 Run `python -m pytest` from the root and `npm run build` from `frontend`.
