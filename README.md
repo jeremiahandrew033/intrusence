@@ -49,6 +49,24 @@ The default SQLite filename stays ainids.db so existing users keep their account
 
 ## Run on Windows
 
+### Repair a missing Python package
+
+If pytest stops during collection with `ModuleNotFoundError: No module named 'passlib'` (or another dependency), the command may be using a different Python interpreter from `.venv`. The project already declares `passlib[bcrypt]==1.7.4` in `requirements.txt`. Run the repair script to install all declared packages into **this project's `.venv`** and check the exact import:
+
+```powershell
+Set-Location D:\Intrusence-Fixed
+.\scripts\repair-env.ps1 -RunTests
+```
+
+This script checks the venv Python and pip, installs requirements, verifies key imports and `pip check`, then optionally runs the full test suite under the same interpreter. It does **not** create/recreate the virtual environment, change `.env`, touch `ainids.db`, or retrain/overwrite models. Use `-RunTests` to run pytest, or omit it to repair dependencies only. To run pytest manually without needing to activate `.venv`:
+
+```powershell
+.\.venv\Scripts\python.exe -m pytest -q
+```
+
+If PowerShell blocks `.ps1` scripts, use `Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass` in that terminal only.
+
+
 Use **Windows PowerShell 5.1 or PowerShell 7**, Python 3.12, Node.js 22.12+ and a checkout containing the `scripts` directory. Run the scripts from the repository root or invoke them by full path.
 
 First-time prerequisites (do not overwrite an existing `.env` or database):

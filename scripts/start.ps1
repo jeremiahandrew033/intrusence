@@ -40,6 +40,12 @@ try {
         throw 'Vite dependency not installed. Run: cd frontend; npm ci'
     }
 
+    # Fail with an actionable message instead of an opaque traceback at startup.
+    & $python -c "from passlib.context import CryptContext; import fastapi, sqlalchemy, sklearn, pandas, numpy, joblib"
+    if ($LASTEXITCODE -ne 0) {
+        throw 'Missing backend Python dependencies. Run: .\scripts\repair-env.ps1'
+    }
+
     # Require a real key in .env as well as valid backend settings.
     # Deliberately avoid printing secrets or Pydantic validation values.
     $validateEnv = @'
