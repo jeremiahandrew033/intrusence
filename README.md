@@ -1,6 +1,6 @@
 # Intrusence
 
-A defensive network monitoring and intrusion detection project with a React SOC dashboard, FastAPI API, SQLite storage and a two-stage NumPy detection pipeline.
+A defensive network monitoring and intrusion detection project with a React SOC dashboard, FastAPI API, SQLite storage and a two-stage ML intrusion detection pipeline.
 
 ## Components
 
@@ -33,7 +33,7 @@ Use Python 3.12 and Node.js 22.12 or newer.
    python -m uvicorn backend.main:app --reload --port 8000
    ```
 
-   Training generates the synthetic dataset if the default file is absent. To use your own labelled CSV, pass `--csv path/to/file.csv`. Metrics use a stratified holdout and are written to `models/metrics.json`, including per-class F1 and the pipeline confusion matrix. Synthetic metrics do not establish real-world detection performance.
+   Training generates the synthetic dataset if the default file is absent. To use your own labelled CSV, pass `--csv path/to/file.csv --dataset-label synthetic|cicids2017` with the truthful label. Metrics use a stratified holdout and are written to `models/metrics.json`, including per-class F1 and the pipeline confusion matrix. Synthetic metrics do not establish real-world detection performance.
 
 4. In a second terminal, start the frontend.
 
@@ -171,7 +171,7 @@ Stage 1 now uses `sklearn.ensemble.IsolationForest` instead of the custom `Numpy
 .\.venv\Scripts\python.exe -m pip install -r requirements.txt
 .\.venv\Scripts\python.exe -m backend.scripts.train_models
 # OR for a custom CSV:
-# .\.venv\Scripts\python.exe -m backend.scripts.train_models --csv .\datasets\your_original.csv
+# .\.venv\Scripts\python.exe -m backend.scripts.train_models --csv .\datasets\your_original.csv --dataset-label cicids2017
 ```
 
 Training writes a new sklearn model, four-file SHA-256 manifest and holdout metrics; it preserves the database and existing users/events (only ML model metadata is updated). The versions are pinned to the user's tested Windows environment: `pandas==3.1.2`, `numpy==2.5.5`, `scikit-learn==1.10.0`, `joblib==1.6.0`.
@@ -191,6 +191,40 @@ New API regression tests use temporary SQLite databases and temporary model arti
 ```powershell
 .\.venv\Scripts\python.exe -m pytest -q
 .\.venv\Scripts\python.exe -m pytest tests/api/test_data_endpoints.py tests/test_stage1_sklearn.py -q
+```
+
+## Real-dataset evaluation (Phase 7)
+
+Synthetic evaluation is labelled **synthetic**. It is not a live deployment claim. For a real, independently obtained CIC-IDS2017 CSV bundle, place CSV files under `datasets/raw/` (ignored by Git). The importer only reads those files and produces `datasets/processed/cicids2017_clean.csv`, also ignored by Git:
+
+```powershell
+.\.venv\Scripts\python.exe -m backend.scripts.import_cicids
+# Inspect input class counts, excluded labels, invalid numeric rows and duplicates removed.
+```
+
+The importer normalizes case, whitespace, punctuation and supported attack spelling variants; drops invalid NaN/infinite features, unsupported labels and exact duplicates, and prints before/after class counts. It writes through a temporary file and does not overwrite an existing processed CSV without `--force`. Original files are never deleted or edited. CIC-IDS2017 files are not distributed in this repository.
+
+Training now requires a truthful dataset label when `--csv` is supplied:
+
+```powershell
+# Back up models/ before training. This DOES replace trained models and updates ML model metadata.
+.\.venv\Scripts\python.exe -m backend.scripts.train_models --csv datasets/processed/cicids2017_clean.csv --dataset-label cicids2017
+
+# Existing synthetic-data training without --csv remains valid and labels itself synthetic:
+.\.venv\Scripts\python.exe -m backend.scripts.train_models
+```
+
+Classes with fewer than 10 rows are excluded **before splitting** (change via `--min-class-count N`, minimum 2); their names/counts are reported. Training aborts if no viable benign or malicious class remains or unsupported labels are present. The scaler and models are fitted only on the 80% training split. `models/metrics.json` and `models/model_metadata.json` record the dataset label, original filename, exclusions and evaluation information. Both files stay local and gitignored; no existing DB columns or user/event records are changed. Existing `MLModel` metadata rows are versioned in the DB as before.
+
+Authenticated `GET /api/ml/metrics` reads the latest `models/metrics.json`. The Settings page displays its actual holdout precision, recall, F1, class support, benign false-positive rate and confusion matrix. Unlabeled old reports are marked **unverified**; missing reports return 404, not invented metrics. **Synthetic** reports display a prominent warning. All model accuracy claims in this section display their dataset label.
+
+See [docs/EVALUATION.md](docs/EVALUATION.md) for methodology, data provenance and limitations. Validate after merging:
+
+```powershell
+.\.venv\Scripts\python.exe -m pytest -q
+cd frontend
+npm run build
+node --test
 ```
 
 ## Verification

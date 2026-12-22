@@ -45,7 +45,18 @@ def main():
     parser.add_argument("--csv", type=str, default=None, help="Path to CIC-IDS2017 CSV dataset.")
     parser.add_argument("--classifier", choices=["random-forest", "centroid"], default="random-forest",
                         help="Stage 2 classifier. Use centroid if scikit-learn cannot load.")
+    parser.add_argument("--dataset-label", choices=("synthetic", "cicids2017"),
+                        help="Required with --csv; accurately identifies evaluation provenance.")
+    parser.add_argument("--min-class-count", type=int, default=10,
+                        help="Exclude classes with fewer than N rows before splitting (default 10).")
     args = parser.parse_args()
+    if args.csv and args.dataset_label is None:
+        parser.error("--dataset-label synthetic|cicids2017 is required when --csv is set")
+    if args.dataset_label == "cicids2017" and not args.csv:
+        parser.error("Real CIC-IDS2017 evaluation requires an explicit --csv path")
+    if args.min_class_count < 2:
+        parser.error("--min-class-count must be at least 2")
+    dataset_label = args.dataset_label or "synthetic"
 
     csv_path = Path(args.csv) if args.csv else SYNTHETIC_CSV
 
@@ -80,13 +91,25 @@ def main():
 
     # ── Load & preprocess ────────────────────────────────────────────────────
     from backend.services.ml_pipeline import (
-        load_dataset, get_X_y, build_scaler, save_scaler, FEATURE_COLS
+        load_dataset, get_X_y, build_scaler, save_scaler, FEATURE_COLS,
+        ATTACK_SEVERITY_MAP,
     )
 
     logger.info(f"Loading dataset: {csv_path}")
     df = load_dataset(csv_path)
 
     X, y_binary, y_multiclass = get_X_y(df)
+    unknown = sorted(set(y_multiclass) - set(ATTACK_SEVERITY_MAP))
+    if unknown:
+        raise ValueError("Unsupported label(s): " + ", ".join(unknown) +
+                         ". Use the CIC-IDS2017 importer to normalize supported labels.")
+    from backend.services.evaluation import exclude_small_classes
+    X, y_binary, y_multiclass, excluded_classes = exclude_small_classes(
+        X, y_binary, y_multiclass, min_count=args.min_class_count
+    )
+    if excluded_classes:
+        logger.warning("Excluded insufficiently represented classes (<%s rows): %s",
+                       args.min_class_count, excluded_classes)
 
     # Split within each class before fitting preprocessing or models.
     import numpy as np
@@ -125,7 +148,22 @@ def main():
     stage2, encoder = s2.load_model()
     labels, _, _ = s2.predict(stage2, encoder, X_test)
     # Stage 1 scores all flows; Stage 2 independently assigns their labels.
+    heldout = classification_metrics(y_multiclass[test_indices], labels, sorted(set(y_multiclass)))
+    s2_metrics["per_class"] = heldout["per_class"]
+    s2_metrics["benign_false_positive_rate"] = heldout["benign_false_positive_rate"]
+    benign_test = y_binary[test_indices] == 0
+    flagged = s1.is_anomaly(stage1, X_test)
+    s1_metrics["benign_false_positive_rate"] = (
+        round(float(flagged[benign_test].mean()), 4) if benign_test.any() else None
+    )
     report = {
+        "dataset_label": dataset_label,
+        "dataset_file": csv_path.name,
+        "evaluated_at": datetime.now(timezone.utc).isoformat(),
+        "excluded_classes": excluded_classes,
+        "train_samples": int(len(train_indices)),
+        "test_samples": int(len(test_indices)),
+        "minimum_class_count": args.min_class_count,
         "split": {"method": "stratified", "seed": 42, "test_fraction": 0.2},
         "stage1": s1_metrics, "stage2": s2_metrics,
         "stage1_comparison": {
@@ -138,11 +176,23 @@ def main():
                      "the exact same dataset and holdout. Compare only if you "
                      "used the original CSV and deterministic split.")
         },
-        "stage1_anomalies_flagged": int(s1.is_anomaly(stage1, X_test).sum()),
-        "pipeline": classification_metrics(y_multiclass[test_indices], labels, sorted(set(y_multiclass))),
+        "stage1_anomalies_flagged": int(flagged.sum()),
+        "pipeline": heldout,
     }
     metrics_path = Path(__file__).resolve().parent.parent.parent / "models" / "metrics.json"
     metrics_path.write_text(json.dumps(report, indent=2), encoding="utf-8")
+    # File-based model metadata avoids altering the existing database schema.
+    # Both files are gitignored and generated only when explicitly training.
+    metadata_path = metrics_path.parent / "model_metadata.json"
+    metadata_path.write_text(json.dumps({
+        "dataset_label": dataset_label,
+        "dataset_file": csv_path.name,
+        "evaluated_at": report["evaluated_at"],
+        "classes": list(sorted(set(y_multiclass))),
+        "excluded_classes": excluded_classes,
+        "algorithms": {"stage1": s1_metrics["algorithm"], "stage2": s2_metrics["algorithm"]},
+        "split": report["split"],
+    }, indent=2), encoding="utf-8")
     logger.info("Pipeline holdout accuracy=%s macro F1=%s",
                 report["pipeline"]["accuracy"], report["pipeline"]["macro_f1"])
 

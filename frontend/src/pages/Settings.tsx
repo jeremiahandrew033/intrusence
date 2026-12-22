@@ -1,4 +1,6 @@
 import { useState, useEffect } from 'react';
+import axios from 'axios';
+import { confusionCellOpacity, formatPercent } from '../api/modelMetrics';
 import { Settings, Shield, Database, Cpu, Server, CheckCircle, XCircle, Info } from 'lucide-react';
 import client from '../api/client';
 import { PageHeader, Spinner } from '../components/shared';
@@ -10,6 +12,29 @@ interface HealthData {
   models_loaded: boolean;
   risk_weights: Record<string, number>;
   version: string;
+}
+
+interface ClassMetrics {
+  precision: number;
+  recall: number;
+  f1: number;
+  support: number;
+}
+
+interface EvaluationReport {
+  dataset_label: 'synthetic' | 'cicids2017' | 'unverified';
+  provenance_warning: string;
+  test_samples?: number;
+  stage1?: { precision_anomaly?: number; recall_anomaly?: number; f1_anomaly?: number; benign_false_positive_rate?: number | null };
+  pipeline: {
+    accuracy?: number;
+    macro_f1?: number;
+    benign_false_positive_rate?: number | null;
+    labels?: string[];
+    confusion_matrix?: number[][];
+    per_class?: Record<string, ClassMetrics>;
+    samples?: number;
+  };
 }
 
 const ALL_DATASET_CLASSES = [
@@ -30,6 +55,9 @@ export default function SettingsPage() {
   const { user } = useAuth();
   const [health, setHealth] = useState<HealthData | null>(null);
   const [checking, setChecking] = useState(true);
+  const [evaluation, setEvaluation] = useState<EvaluationReport | null>(null);
+  const [evaluationLoading, setEvaluationLoading] = useState(true);
+  const [evaluationError, setEvaluationError] = useState<string | null>(null);
   const modelsLoaded = health?.models_loaded ?? null;
 
   const checkHealth = async () => {
@@ -45,7 +73,25 @@ export default function SettingsPage() {
     }
   };
 
-  useEffect(() => { checkHealth(); }, []);
+  const loadEvaluation = async () => {
+    setEvaluationLoading(true);
+    try {
+      const response = await client.get<EvaluationReport>('/ml/metrics');
+      setEvaluation(response.data);
+      setEvaluationError(null);
+    } catch (error) {
+      setEvaluation(null);
+      const code = axios.isAxiosError(error) ? error.response?.status : undefined;
+      setEvaluationError(code === 404
+        ? 'No evaluation metrics yet. Train the models to generate models/metrics.json.'
+        : 'Unable to load model evaluation metrics from the backend.');
+    } finally {
+      setEvaluationLoading(false);
+    }
+  };
+
+  const refresh = () => { void checkHealth(); void loadEvaluation(); };
+  useEffect(() => { refresh(); }, []);
 
   return (
     <div className="p-8 pb-20 max-w-4xl mx-auto page-enter">
@@ -59,7 +105,7 @@ export default function SettingsPage() {
             <Server size={16} className="text-[#E50914]" />
             <h3 className="text-base font-semibold text-[#F5F5F5]">System Health</h3>
           </div>
-          <button onClick={checkHealth} disabled={checking} className="btn btn-ghost btn-sm">
+          <button onClick={refresh} disabled={checking || evaluationLoading} className="btn btn-ghost btn-sm">
             {checking ? <Spinner size={13} /> : 'Check'}
           </button>
         </div>
@@ -150,6 +196,98 @@ export default function SettingsPage() {
             </div>
           ))}
         </div>
+      </section>
+
+      {/* Model evaluation: all values are fetched from the authenticated API. */}
+      <section className="glass-panel p-6 mb-5" aria-label="Model Performance">
+        <div className="flex flex-wrap justify-between items-center gap-3 mb-4">
+          <div>
+            <h3 className="text-base font-semibold text-[#F5F5F5]">Model Performance</h3>
+            <p className="text-xs text-[#888888] mt-1">Measured on the recorded holdout dataset, not live SOC traffic</p>
+          </div>
+          {evaluation && (
+            <span className={`badge ${evaluation.dataset_label === 'synthetic' ? 'badge-demo' : 'badge-dataset'}`}>
+              {evaluation.dataset_label === 'synthetic'
+                ? 'SYNTHETIC EVALUATION'
+                : evaluation.dataset_label === 'cicids2017' ? 'CIC-IDS2017 EVALUATION' : 'UNVERIFIED DATASET'}
+            </span>
+          )}
+        </div>
+        {evaluationLoading && <div className="flex items-center gap-2 text-sm text-[#888888]"><Spinner size={16} /> Loading verified metrics…</div>}
+        {!evaluationLoading && evaluationError && <p role="alert" className="text-sm text-[#FF6B00]">{evaluationError}</p>}
+        {evaluation && !evaluationLoading && (
+          <>
+            <div role="status" className={`rounded-lg border p-4 mb-5 text-sm ${evaluation.dataset_label === 'synthetic' || evaluation.dataset_label === 'unverified'
+              ? 'border-[#FF6B00] text-[#FFB000] bg-[#21150C]'
+              : 'border-[#262626] text-[#BBBBBB] bg-[#111111]'}`}>
+              <strong>{evaluation.dataset_label === 'synthetic' ? 'Synthetic-data warning: ' : 'Evaluation limitation: '}</strong>
+              {evaluation.provenance_warning}
+            </div>
+            <div className="grid grid-cols-2 md:grid-cols-3 gap-3 mb-5">
+              {[
+                { label: 'Stage 1 Precision', value: evaluation.stage1?.precision_anomaly },
+                { label: 'Stage 1 Recall', value: evaluation.stage1?.recall_anomaly },
+                { label: 'Stage 1 F1', value: evaluation.stage1?.f1_anomaly },
+                { label: 'Stage 2 Accuracy', value: evaluation.pipeline.accuracy },
+                { label: 'Stage 2 Macro F1', value: evaluation.pipeline.macro_f1 },
+                { label: 'Benign False-Positive Rate', value: evaluation.pipeline.benign_false_positive_rate },
+              ].map(item => (
+                <div key={item.label} className="rounded-xl bg-[#141414] border border-[#262626] p-4">
+                  <div className="text-xs text-[#888888]">{item.label}</div>
+                  <div className="text-lg font-mono font-semibold text-[#F5F5F5] mt-1">{formatPercent(item.value)}</div>
+                  <div className="text-[10px] text-[#888888] mt-1">{evaluation.dataset_label.toUpperCase()}</div>
+                </div>
+              ))}
+            </div>
+            {evaluation.pipeline.per_class && (
+              <div className="overflow-x-auto mb-5">
+                <h4 className="text-sm font-semibold text-[#F5F5F5] mb-3">Per-class holdout results</h4>
+                <table className="data-table">
+                  <thead><tr><th>Class</th><th>Precision</th><th>Recall</th><th>F1</th><th>Support</th></tr></thead>
+                  <tbody>
+                    {Object.entries(evaluation.pipeline.per_class).map(([name, values]) => (
+                      <tr key={name}>
+                        <td className="text-xs">{name}</td>
+                        <td>{formatPercent(values.precision)}</td>
+                        <td>{formatPercent(values.recall)}</td>
+                        <td>{formatPercent(values.f1)}</td>
+                        <td className="font-mono">{values.support}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+            {evaluation.pipeline.labels && evaluation.pipeline.confusion_matrix && (
+              <div className="overflow-x-auto">
+                <h4 className="text-sm font-semibold text-[#F5F5F5] mb-3">Holdout confusion matrix</h4>
+                <p className="text-xs text-[#888888] mb-3">Rows: actual class · Columns: predicted class · Darker red: larger within-row share</p>
+                <table className="data-table">
+                  <thead><tr><th>Actual / Predicted</th>{evaluation.pipeline.labels.map(label => (
+                    <th key={label} className="text-[10px] whitespace-nowrap">{label}</th>
+                  ))}</tr></thead>
+                  <tbody>
+                    {evaluation.pipeline.confusion_matrix.map((row, i) => {
+                      const rowTotal = row.reduce((sum, n) => sum + n, 0);
+                      return (
+                        <tr key={evaluation.pipeline.labels?.[i] ?? i}>
+                          <td className="text-xs whitespace-nowrap">{evaluation.pipeline.labels?.[i]}</td>
+                          {row.map((count, j) => (
+                            <td key={j} className="font-mono text-xs text-center"
+                              title={`${evaluation.pipeline.labels?.[i]} → ${evaluation.pipeline.labels?.[j]}: ${count}`}
+                              style={{ backgroundColor: `rgba(229,9,20,${confusionCellOpacity(count, rowTotal)})` }}>
+                              {count}
+                            </td>
+                          ))}
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </>
+        )}
       </section>
 
       {/* Dataset Classes */}

@@ -50,6 +50,7 @@ ATTACK_SEVERITY_MAP: dict[str, int] = {
     "DoS Hulk": 8,
     "DoS GoldenEye": 7,
     "DoS Slowloris": 7,
+    "DoS SlowHTTPTest": 7,
     "PortScan": 4,
     "Bot": 7,
     "FTP-Patator": 5,

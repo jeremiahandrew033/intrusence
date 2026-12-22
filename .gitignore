@@ -32,6 +32,8 @@ models/feature_columns_live.json
 # Datasets (too large for Git)
 datasets/raw/*
 !datasets/raw/.gitkeep
+datasets/processed/*
+!datasets/processed/.gitkeep
 
 # Generated reports
 reports/*

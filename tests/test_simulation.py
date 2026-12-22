@@ -1,5 +1,6 @@
 """Replay tests train only in pytest's private temporary directory."""
 import asyncio
+import json
 from collections import Counter, defaultdict
 import os
 from pathlib import Path
@@ -28,6 +29,11 @@ def replay(tmp_path_factory):
     env = dict(os.environ, DATABASE_URL="sqlite:///fixture.db", SECRET_KEY=secrets.token_urlsafe(48))
     subprocess.run([sys.executable, "-m", "backend.scripts.train_models"],
                    cwd=root, env=env, check=True, stdout=subprocess.DEVNULL)
+    # Default demo training must carry provenance into both generated metadata files.
+    report = json.loads((root / "models" / "metrics.json").read_text(encoding="utf-8"))
+    metadata = json.loads((root / "models" / "model_metadata.json").read_text(encoding="utf-8"))
+    assert report["dataset_label"] == metadata["dataset_label"] == "synthetic"
+    assert report["pipeline"]["per_class"] and "benign_false_positive_rate" in report["pipeline"]
     with pytest.MonkeyPatch.context() as patch:
         for module, key in [(pipeline, "SCALER_PATH"), (s1, "MODEL_PATH"),
                             (s2, "MODEL_PATH"), (s2, "ENCODER_PATH")]:

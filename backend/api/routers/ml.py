@@ -115,6 +115,40 @@ def predict_single(body: PredictRequest, user=Depends(get_current_user), db: Ses
     return {**result, "event_id": event.id}
 
 
+@router.get("/metrics")
+def get_model_metrics(_=Depends(get_current_user)):
+    """Read the last recorded holdout evaluation, with explicit provenance.
+
+    Never infer a dataset label from filenames or show placeholder performance.
+    Legacy files without provenance are marked 'unverified'.
+    """
+    import json
+    metrics_path = MODELS_DIR / "metrics.json"
+    if not metrics_path.is_file():
+        raise HTTPException(status_code=404, detail="No evaluation metrics yet. Train models first.")
+    try:
+        report = json.loads(metrics_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        raise HTTPException(status_code=503, detail="Evaluation metrics file is unreadable.") from exc
+    if not isinstance(report, dict) or not isinstance(report.get("pipeline"), dict):
+        raise HTTPException(status_code=503, detail="Evaluation metrics file is invalid.")
+    label = report.get("dataset_label")
+    if label not in ("synthetic", "cicids2017"):
+        label = "unverified"
+    return {
+        **report,
+        "dataset_label": label,
+        "synthetic_warning": label == "synthetic",
+        "provenance_warning": (
+            "Synthetic benchmark; not evidence of real-world detection."
+            if label == "synthetic" else
+            "Dataset provenance not recorded; evaluation claims are unverified."
+            if label == "unverified" else
+            "CIC-IDS2017 holdout is a dataset-specific benchmark, not live deployment evidence."
+        ),
+    }
+
+
 # ── Simulation ────────────────────────────────────────────────────────────────
 
 @router.post("/simulate/start")
