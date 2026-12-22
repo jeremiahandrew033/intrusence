@@ -48,7 +48,9 @@ def load_models() -> bool:
             _bundle = None
             _models_loaded = False
             _model_error = s1.RETRAIN_MESSAGE
-            logger.error("Model integrity or load failure: %s; %s", type(exc).__name__, _model_error)
+            # Keep the precise manifest/hash failure in local logs for diagnostics.
+            # The API still returns the safe, generic retraining guidance.
+            logger.error("Model integrity or load failure: %s; %s", exc, _model_error)
             return False
         _models_loaded = True
         _model_error = None
